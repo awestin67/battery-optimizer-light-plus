@@ -34,6 +34,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
     entities = [
         BatteryOptimizerWaterHeaterBoostBinarySensor(coordinator, entry),
+        BatteryLightPeakGuardInterveningBinarySensor(coordinator),
     ]
 
     if entry.data.get(CONF_BATTERY_TYPE) == BATTERY_TYPE_HUAWEI:
@@ -148,3 +149,43 @@ class SonnenConnectionSensor(CoordinatorEntity, BinarySensorEntity):
     @property
     def is_on(self):
         return self.coordinator.last_update_success
+
+
+class BatteryLightPeakGuardInterveningBinarySensor(CoordinatorEntity, BinarySensorEntity):
+    """Indikerar om PeakGuard aktivt ingriper just nu (ADR-049)."""
+
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+    _attr_icon = "mdi:shield-alert"
+    _attr_has_entity_name = True
+    _attr_translation_key = "peak_guard_intervening"
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator)
+        self.coordinator = coordinator
+        api_key = getattr(coordinator, "api_key", "light_plus")
+        self._attr_unique_id = f"{api_key}_peak_guard_intervening"
+        self.entity_id = "binary_sensor.optimizer_light_peak_guard_intervening"
+
+    @property
+    def device_info(self) -> DeviceInfo:
+        api_key = getattr(self.coordinator, "api_key", "light_plus")
+        return DeviceInfo(
+            identifiers={(DOMAIN, api_key)},
+            name="Battery Optimizer Light Plus",
+            manufacturer="Awestin Consulting",
+            model="Cloud Optimizer",
+            configuration_url="https://battery-prod.awestinconsulting.se",
+        )
+
+    @property
+    def is_on(self) -> bool:
+        data = self.coordinator.data
+        if not isinstance(data, dict):
+            return False
+        graph_data = data.get("graph_data")
+        if not isinstance(graph_data, dict):
+            return False
+        pg = graph_data.get("peak_guard_status")
+        if not isinstance(pg, dict):
+            return False
+        return bool(pg.get("is_intervening_now", False))

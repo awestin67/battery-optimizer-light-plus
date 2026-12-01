@@ -44,6 +44,7 @@ from .const import (
     DEFAULT_AI_SUMMARY_EN,
     DEFAULT_AI_SUMMARY_SV,
     LANGUAGE_EN,
+    PEAK_GUARD_STATE_OPTIONS,
     get_display_language,
 )
 from .batteries.base import get_battery_extra_entities
@@ -68,6 +69,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         BatteryLightDynamicExportLimitSensor(coordinator),
         BatteryLightEVScheduleSensor(coordinator),
         BatteryOptimizerWaterHeaterReasonSensor(coordinator, entry),
+        BatteryLightPeakGuardStateSensor(coordinator),
     ]
 
     battery_api = getattr(coordinator, "battery_api", None)
@@ -190,6 +192,8 @@ class BatteryLightPeakSensor(BatteryOptimizerSensorBase):
             return val
 
 class BatteryLightStatusSensor(BatteryOptimizerSensorBase):
+    _attr_entity_registry_enabled_default = False
+
     def __init__(self, coordinator):
         super().__init__(coordinator)
         self._attr_name = "Optimizer Light PeakGuard Status"
@@ -687,4 +691,67 @@ class BatteryOptimizerWaterHeaterReasonSensor(BatteryOptimizerSensorBase):
         return self.native_value
 
 BatteryLightWaterHeaterReasonSensor = BatteryOptimizerWaterHeaterReasonSensor
+
+
+class BatteryLightPeakGuardStateSensor(BatteryOptimizerSensorBase):
+    """Strukturerat PeakGuard-tillstånd (ADR-049) från GET /ha_graph_data."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = PEAK_GUARD_STATE_OPTIONS
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_translation_key = "peak_guard_state"
+
+    def __init__(self, coordinator):
+        super().__init__(coordinator)
+        api_key = getattr(coordinator, "api_key", "light_plus")
+        self._attr_unique_id = f"{api_key}_peak_guard_state"
+        self.entity_id = "sensor.optimizer_light_peak_guard_state"
+
+    def _get_peak_guard_status(self) -> dict | None:
+        data = self.coordinator.data
+        if not isinstance(data, dict):
+            return None
+        graph_data = data.get("graph_data")
+        if not isinstance(graph_data, dict):
+            return None
+        pg = graph_data.get("peak_guard_status")
+        return pg if isinstance(pg, dict) else None
+
+    @property
+    def native_value(self) -> str | None:
+        pg = self._get_peak_guard_status()
+        if not pg:
+            return None
+        state = pg.get("state")
+        return state if state in PEAK_GUARD_STATE_OPTIONS else None
+
+    @property
+    def icon(self) -> str:
+        state = self.native_value
+        if state == "off":
+            return "mdi:shield-off"
+        if state == "armed":
+            return "mdi:shield-check"
+        if state == "intervening":
+            return "mdi:shield-alert"
+        if state == "recent":
+            return "mdi:shield-refresh"
+        return "mdi:shield-outline"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        pg = self._get_peak_guard_status()
+        if not pg:
+            return {}
+        return {
+            "is_enabled": pg.get("is_enabled"),
+            "is_intervening_now": pg.get("is_intervening_now"),
+            "active_limit_kw": pg.get("active_limit_kw"),
+            "is_peak_period": pg.get("is_peak_period"),
+            "trigger_kind": pg.get("trigger_kind"),
+            "last_intervention_at": pg.get("last_intervention_at"),
+            "last_intervention_power_kw": pg.get("last_intervention_power_kw"),
+        }
+
 

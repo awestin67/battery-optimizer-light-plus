@@ -33,6 +33,7 @@ from custom_components.battery_optimizer_light_plus.sensor import (
     BatteryLightNextActionTimeSensor,
     BatteryLightDynamicExportLimitSensor,
     BatteryOptimizerWaterHeaterReasonSensor,
+    BatteryLightPeakGuardStateSensor,
 )
 from custom_components.battery_optimizer_light_plus.batteries.sonnen.sensor import (
     SonnenInternalSensor,
@@ -59,7 +60,7 @@ async def test_sensor_setup_entry_generic():
 
     await async_setup_entry(hass, entry, async_add_entities)
     async_add_entities.assert_called_once()
-    assert len(async_add_entities.call_args[0][0]) == 17
+    assert len(async_add_entities.call_args[0][0]) == 18
 
 @pytest.mark.asyncio
 async def test_sensor_setup_entry_huawei():
@@ -76,7 +77,7 @@ async def test_sensor_setup_entry_huawei():
     async_add_entities = MagicMock()
 
     await async_setup_entry(hass, entry, async_add_entities)
-    assert len(async_add_entities.call_args[0][0]) == 20
+    assert len(async_add_entities.call_args[0][0]) == 21
 
 @pytest.mark.asyncio
 async def test_sensor_setup_entry_sonnen():
@@ -92,7 +93,7 @@ async def test_sensor_setup_entry_sonnen():
 
     await async_setup_entry(hass, entry, async_add_entities)
     entities = async_add_entities.call_args[0][0]
-    assert len(entities) == 25
+    assert len(entities) == 26
     # Sonnen har egen virtuell last-sensor, så den generiska ska inte skapas
     assert not any(isinstance(e, BatteryLightVirtualLoadSensor) for e in entities)
     assert sum(isinstance(e, SonnenInternalSensor) for e in entities) == 7
@@ -483,6 +484,119 @@ def test_sensors_localized_fallbacks_english():
     )
     status_sensor = BatteryLightStatusSensor(coordinator)
     assert status_sensor.state == "Paused (EV Charging)"
+    assert status_sensor._attr_entity_registry_enabled_default is False
+
+
+@pytest.mark.parametrize(
+    ("pg_status", "expected_state", "expected_icon"),
+    [
+        (
+            {
+                "state": "off",
+                "is_enabled": False,
+                "is_intervening_now": False,
+                "active_limit_kw": None,
+                "is_peak_period": False,
+                "trigger_kind": None,
+                "last_intervention_at": None,
+                "last_intervention_power_kw": None,
+                "message": None,
+            },
+            "off",
+            "mdi:shield-off",
+        ),
+        (
+            {
+                "state": "armed",
+                "is_enabled": True,
+                "is_intervening_now": False,
+                "active_limit_kw": None,
+                "is_peak_period": False,
+                "trigger_kind": None,
+                "last_intervention_at": None,
+                "last_intervention_power_kw": None,
+                "message": None,
+            },
+            "armed",
+            "mdi:shield-check",
+        ),
+        (
+            {
+                "state": "intervening",
+                "is_enabled": True,
+                "is_intervening_now": True,
+                "active_limit_kw": 4.5,
+                "is_peak_period": True,
+                "trigger_kind": "tariff",
+                "last_intervention_at": "2026-12-01T15:15:00Z",
+                "last_intervention_power_kw": 5.2,
+                "message": None,
+            },
+            "intervening",
+            "mdi:shield-alert",
+        ),
+        (
+            {
+                "state": "recent",
+                "is_enabled": True,
+                "is_intervening_now": False,
+                "active_limit_kw": 4.5,
+                "is_peak_period": True,
+                "trigger_kind": "main_fuse",
+                "last_intervention_at": "2026-12-01T15:15:00Z",
+                "last_intervention_power_kw": 11.4,
+                "message": None,
+            },
+            "recent",
+            "mdi:shield-refresh",
+        ),
+    ],
+)
+def test_peak_guard_state_sensor_all_states(pg_status, expected_state, expected_icon):
+    """Testar alla fyra ADR-049-tillstånd (inkl. pausad låglasttid med active_limit_kw=None)."""
+    coordinator = MagicMock()
+    coordinator.api_key = "pg_key"
+    coordinator.data = {"graph_data": {"peak_guard_status": pg_status}}
+
+    sensor = BatteryLightPeakGuardStateSensor(coordinator)
+    assert sensor._attr_unique_id == "pg_key_peak_guard_state"
+    assert sensor._attr_translation_key == "peak_guard_state"
+    assert sensor._attr_entity_category == EntityCategory.DIAGNOSTIC
+    assert sensor._attr_options == ["off", "armed", "intervening", "recent"]
+    assert sensor.native_value == expected_state
+    assert sensor.icon == expected_icon
+    assert sensor.extra_state_attributes == {
+        "is_enabled": pg_status["is_enabled"],
+        "is_intervening_now": pg_status["is_intervening_now"],
+        "active_limit_kw": pg_status["active_limit_kw"],
+        "is_peak_period": pg_status["is_peak_period"],
+        "trigger_kind": pg_status["trigger_kind"],
+        "last_intervention_at": pg_status["last_intervention_at"],
+        "last_intervention_power_kw": pg_status["last_intervention_power_kw"],
+    }
+
+
+def test_peak_guard_state_sensor_missing_or_legacy_backend():
+    """Bakåtkompatibilitet: saknat peak_guard_status-fält eller None-data ger None och tomt attribut-dict."""
+    coordinator = MagicMock()
+    coordinator.api_key = "pg_key"
+    sensor = BatteryLightPeakGuardStateSensor(coordinator)
+
+    # 1. coordinator.data saknas
+    coordinator.data = None
+    assert sensor.native_value is None
+    assert sensor.extra_state_attributes == {}
+    assert sensor.icon == "mdi:shield-outline"
+
+    # 2. Äldre backend utan peak_guard_status i /ha_graph_data
+    coordinator.data = {"graph_data": {"history": [], "forecast": []}}
+    assert sensor.native_value is None
+    assert sensor.extra_state_attributes == {}
+
+    # 3. Okänt state-värde ignoreras graciöst
+    coordinator.data = {"graph_data": {"peak_guard_status": {"state": "unknown_future_state"}}}
+    assert sensor.native_value is None
+
 
 
 

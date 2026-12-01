@@ -254,6 +254,9 @@
             "water_heater_boost": {
                 "name": "VVB Boost"
             },
+            "peak_guard_intervening": {
+                "name": "PeakGuard Ingriper"
+            },
             "sonnen_connection": {
                 "name": "Sonnen API Anslutning"
             }
@@ -261,6 +264,15 @@
         "sensor": {
             "water_heater_reason": {
                 "name": "VVB Orsak"
+            },
+            "peak_guard_state": {
+                "name": "PeakGuard Tillstånd",
+                "state": {
+                    "off": "Avstängd",
+                    "armed": "Aktiv",
+                    "intervening": "Ingriper",
+                    "recent": "Nyligen aktiv"
+                }
             },
             "sonnen_battery_level": {
                 "name": "Sonnen Batterinivå"

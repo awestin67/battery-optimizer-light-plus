@@ -18,7 +18,8 @@ import pytest
 from unittest.mock import MagicMock, patch
 from custom_components.battery_optimizer_light_plus.binary_sensor import (
     async_setup_entry, HuaweiConnectionSensor, SonnenConnectionSensor,
-    BatteryOptimizerWaterHeaterBoostBinarySensor
+    BatteryOptimizerWaterHeaterBoostBinarySensor,
+    BatteryLightPeakGuardInterveningBinarySensor,
 )
 from custom_components.battery_optimizer_light_plus.const import (
     DOMAIN, CONF_BATTERY_TYPE, BATTERY_TYPE_HUAWEI, BATTERY_TYPE_SONNEN
@@ -37,6 +38,7 @@ async def test_binary_sensor_setup_entry_sonnen():
 
     entities = async_add_entities.call_args[0][0]
     assert any(isinstance(e, BatteryOptimizerWaterHeaterBoostBinarySensor) for e in entities)
+    assert any(isinstance(e, BatteryLightPeakGuardInterveningBinarySensor) for e in entities)
     assert any(isinstance(e, SonnenConnectionSensor) for e in entities)
 
 @pytest.mark.asyncio
@@ -163,4 +165,46 @@ def test_water_heater_boost_binary_sensor_english_fallback():
     sensor = BatteryOptimizerWaterHeaterBoostBinarySensor(coordinator)
     assert sensor.is_on is False
     assert sensor.extra_state_attributes == {"reason": "Waiting for data"}
+
+
+def test_peak_guard_intervening_binary_sensor():
+    """Testar binary_sensor.peak_guard_intervening för aktivt ingripande, vila och äldre backend."""
+    coordinator = MagicMock()
+    coordinator.api_key = "12345"
+
+    sensor = BatteryLightPeakGuardInterveningBinarySensor(coordinator)
+    assert sensor._attr_unique_id == "12345_peak_guard_intervening"
+    assert sensor._attr_translation_key == "peak_guard_intervening"
+    assert sensor.device_info["identifiers"] == {(DOMAIN, "12345")}
+
+    # 1. Aktivt ingripande
+    coordinator.data = {
+        "graph_data": {
+            "peak_guard_status": {
+                "state": "intervening",
+                "is_intervening_now": True,
+            }
+        }
+    }
+    assert sensor.is_on is True
+
+    # 2. Armed / vila
+    coordinator.data = {
+        "graph_data": {
+            "peak_guard_status": {
+                "state": "armed",
+                "is_intervening_now": False,
+            }
+        }
+    }
+    assert sensor.is_on is False
+
+    # 3. Saknat peak_guard_status (äldre backend)
+    coordinator.data = {"graph_data": {"history": []}}
+    assert sensor.is_on is False
+
+    # 4. None-data
+    coordinator.data = None
+    assert sensor.is_on is False
+
 

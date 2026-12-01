@@ -143,3 +143,20 @@ def is_ext_pause_status(status) -> bool:
     if not norm.startswith("paus"):
         return False
     return "extern styrning" in norm or "external control" in norm
+
+
+PEAK_GUARD_STATE_OPTIONS = ["off", "armed", "intervening", "recent"]
+TRIGGER_KIND_TARIFF = "tariff"
+TRIGGER_KIND_MAIN_FUSE = "main_fuse"
+
+
+def resolve_peak_trigger_kind(coordinator_data) -> str:
+    """Avgör om aktiv PeakGuard-gräns styrs av huvudsäkring ('main_fuse') eller tariff ('tariff')."""
+    if not isinstance(coordinator_data, dict):
+        return TRIGGER_KIND_TARIFF
+
+    pg_status = str(coordinator_data.get("peakguard_status") or "").strip().lower()
+    if "säkr" in pg_status or "fuse" in pg_status:
+        return TRIGGER_KIND_MAIN_FUSE
+
+    return TRIGGER_KIND_TARIFF

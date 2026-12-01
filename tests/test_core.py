@@ -2806,6 +2806,7 @@ async def test_three_tier_priority_hierarchy(mock_hass_instance, mock_battery):
     await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
     mock_battery.apply_action.assert_called_once_with("IDLE")
 
+
     # Medan extern styrning är PÅ avslutas elbilsladdningen (och lasten sjunker till 2000 W)
     mock_battery.apply_action.reset_mock()
     ev_state.state = "off"
@@ -3445,6 +3446,7 @@ async def test_peak_guard_handles_english_peakguard_status(mock_hass_instance, m
     await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
     mock_battery.apply_action.assert_called_once_with("IDLE")
 
+
     # 2. EV-laddning avslutad men gammal "Paused (House load support 1.7 kW)" + HOLD -> släpps till IDLE
     mock_battery.apply_action.reset_mock()
     states["binary_sensor.ev_charging"] = MagicMock(state="off", attributes={})
@@ -3453,6 +3455,106 @@ async def test_peak_guard_handles_english_peakguard_status(mock_hass_instance, m
     coordinator.data["peakguard_status"] = "Paused (House load support 1.7 kW)"
     await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
     mock_battery.apply_action.assert_called_once_with("IDLE")
+
+
+@pytest.mark.asyncio
+async def test_peakguard_report_includes_trigger_kind_tariff_and_main_fuse(mock_hass_instance, mock_battery):
+    """POST /report_peak och POST /report_peak_failure ska inkludera trigger_kind ('tariff' resp. 'main_fuse')."""
+    coordinator = MagicMock()
+    coordinator.data = {"peakguard_status": "Active"}
+    guard = PeakGuard(mock_hass_instance, MOCK_CONFIG, coordinator, mock_battery)
+
+    patch_target = "custom_components.battery_optimizer_light_plus.async_get_clientsession"
+    with patch(patch_target) as mock_get_session:
+        mock_session = MagicMock()
+        mock_get_session.return_value = mock_session
+
+        mock_response = AsyncMock()
+        mock_response.status = 200
+        mock_session.post.return_value.__aenter__.return_value = mock_response
+
+        # 1. Tariff-gräns
+        await guard._report_peak(5200, 4500)
+        await guard._report_peak_failure(9200, 4500)
+
+        assert mock_session.post.call_args_list[0].kwargs["json"] == {
+            "grid_power_kw": 5.2,
+            "limit_kw": 4.5,
+            "trigger_kind": "tariff",
+        }
+        assert mock_session.post.call_args_list[1].kwargs["json"] == {
+            "grid_power_kw": 9.2,
+            "limit_kw": 4.5,
+            "trigger_kind": "tariff",
+        }
+
+        # 2. Huvudsäkringsgräns (svenska och engelska)
+        coordinator.data = {"peakguard_status": "Active (Kapning: 25A Säkr)"}
+        await guard._report_peak(17500, 17000)
+        coordinator.data = {"peakguard_status": "Active (Main Fuse 20A)"}
+        await guard._report_peak_failure(21000, 13800)
+
+        assert mock_session.post.call_args_list[2].kwargs["json"]["trigger_kind"] == "main_fuse"
+        assert mock_session.post.call_args_list[3].kwargs["json"]["trigger_kind"] == "main_fuse"
+
+
+@pytest.mark.asyncio
+async def test_peakguard_report_peak_clear_sent_once_per_episode_and_refreshes_graph(
+    mock_hass_instance, mock_battery
+):
+    """POST /report_peak_clear får bara anropas en gång per avslutad episod och triggar snabb graf-refresh."""
+    coordinator = MagicMock()
+    coordinator.data = {
+        "action": "HOLD",
+        "cloud_action": "HOLD",
+        "is_active": True,
+        "is_peak_shaving_active": True,
+        "peakguard_status": "Active",
+        "peak_power_kw": 5.0,
+        "max_discharge_kw": 3.3,
+    }
+    coordinator._async_refresh_graph_data = AsyncMock()
+    mock_battery.get_current_soc = AsyncMock(return_value=60.0)
+    mock_battery.get_battery_power = AsyncMock(return_value=0.0)
+    guard = PeakGuard(mock_hass_instance, MOCK_CONFIG, coordinator, mock_battery)
+
+    patch_target = "custom_components.battery_optimizer_light_plus.async_get_clientsession"
+    with patch(patch_target) as mock_get_session:
+        mock_session = MagicMock()
+        mock_get_session.return_value = mock_session
+
+        mock_response = AsyncMock()
+        mock_response.status = 200
+        mock_session.post.return_value.__aenter__.return_value = mock_response
+
+        # 0. Direkt anrop i vila utan föregående peak ska INTE skicka /report_peak_clear
+        await guard._report_peak_clear(2000, 5000)
+        assert mock_session.post.call_count == 0
+
+        # 1. Peak startar (7000 W > 5000 W) -> 1x /report_peak + 1x graf-refresh
+        states = {"sensor.husets_netto_last_virtuell": MagicMock(state="7000")}
+        mock_hass_instance.states.get.side_effect = lambda e: states.get(e)
+        await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+        assert mock_session.post.call_count == 1
+        assert mock_session.post.call_args_list[0].args[0].endswith("/report_peak")
+
+        # 2. Peak klarnar (3000 W <= 4000 W) -> 1x /report_peak_clear + 1x graf-refresh
+        states["sensor.husets_netto_last_virtuell"] = MagicMock(state="3000")
+        await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+        assert mock_session.post.call_count == 2
+        assert mock_session.post.call_args_list[1].args[0].endswith("/report_peak_clear")
+
+        # 3. Flera efterföljande 5s-cykler i vila + extra direktanrop -> inga fler /report_peak_clear
+        await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+        await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+        await guard._report_peak_clear(3000, 5000)
+        assert mock_session.post.call_count == 2
+
+        # Verifiera att snabb graf-refresh schemalades exakt 2 gånger (vid /report_peak och /report_peak_clear)
+        assert mock_hass_instance.async_create_task.call_count == 2
+        for call in mock_hass_instance.async_create_task.call_args_list:
+            call.args[0].close()
+
 
 
 

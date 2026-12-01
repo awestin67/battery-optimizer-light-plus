@@ -254,6 +254,9 @@
             "water_heater_boost": {
                 "name": "Water Heater Boost"
             },
+            "peak_guard_intervening": {
+                "name": "PeakGuard Intervening"
+            },
             "sonnen_connection": {
                 "name": "Sonnen API Connection"
             }
@@ -261,6 +264,15 @@
         "sensor": {
             "water_heater_reason": {
                 "name": "Water Heater Reason"
+            },
+            "peak_guard_state": {
+                "name": "PeakGuard State",
+                "state": {
+                    "off": "Off",
+                    "armed": "Armed",
+                    "intervening": "Intervening",
+                    "recent": "Recent"
+                }
             },
             "sonnen_battery_level": {
                 "name": "Sonnen Battery Level"

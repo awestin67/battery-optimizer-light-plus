@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import inspect
 import logging
 from datetime import datetime, timedelta
 import homeassistant.util.dt as dt_util
@@ -53,6 +54,7 @@ from .const import (
     is_ev_pause_status,
     is_ext_pause_status,
     is_solar_exceeds_ev_status,
+    resolve_peak_trigger_kind,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -434,6 +436,7 @@ class PeakGuard:
         self.coordinator = coordinator
         self.battery = battery_controller
         self._has_reported = False
+        self._peak_reported_to_cloud = False  # Engångs-spårning för /report_peak_clear per episod
         self._hold_command_sent = False  # Flagga för att undvika upprepade kommandon
         self._capacity_exceeded_logged = False  # Flagga för att logga överlast en gång
         self._in_maintenance = False  # Flagga för underhållsläge
@@ -604,6 +607,7 @@ class PeakGuard:
             # När vi går in i peak-läge är ett "hold"-kommando inte längre relevant.
             if state is True:
                 self._hold_command_sent = False
+                self._peak_reported_to_cloud = True
             else:
                 # Återställ flaggor när toppen är över
                 self._capacity_exceeded_logged = False
@@ -1310,33 +1314,49 @@ class PeakGuard:
             raw_url = f"https://{raw_url}"
         return raw_url
 
+    def _schedule_graph_refresh(self):
+        """Schemalägger snabb uppdatering av /ha_graph_data så PeakGuard-entiteterna slår om direkt."""
+        refresh_fn = getattr(self.coordinator, "_async_refresh_graph_data", None)
+        if inspect.iscoroutinefunction(refresh_fn) and hasattr(self.hass, "async_create_task"):
+            self.hass.async_create_task(refresh_fn())
+
     async def _report_peak(self, grid_w, limit_w):
+        self._peak_reported_to_cloud = True
         try:
             api_url = f"{self._base_api_url}/report_peak"
             payload = {
                 "grid_power_kw": round(grid_w / 1000.0, 2),
-                "limit_kw": round(limit_w / 1000.0, 2)
+                "limit_kw": round(limit_w / 1000.0, 2),
+                "trigger_kind": resolve_peak_trigger_kind(getattr(self.coordinator, "data", None)),
             }
             headers = {"X-API-Key": self.config[CONF_API_KEY]}
             session = async_get_clientsession(self.hass)
             async with session.post(api_url, json=payload, headers=headers, timeout=10) as resp:
                 if resp.status == 200:
-                    _LOGGER.debug(f"Cloud report sent: PeakGuard Triggered: {payload['grid_power_kw']} kW")
+                    _LOGGER.debug(
+                        f"Cloud report sent: PeakGuard Triggered: {payload['grid_power_kw']} kW "
+                        f"({payload['trigger_kind']})"
+                    )
+                    self._schedule_graph_refresh()
         except Exception as e:
             _LOGGER.error(f"Failed to report peak: {e}")
 
     async def _report_peak_clear(self, grid_w, limit_w):
+        if not self._peak_reported_to_cloud:
+            return
+        self._peak_reported_to_cloud = False
         try:
             api_url = f"{self._base_api_url}/report_peak_clear"
             payload = {
                 "grid_power_kw": round(grid_w / 1000.0, 2),
-                "limit_kw": round(limit_w / 1000.0, 2)
+                "limit_kw": round(limit_w / 1000.0, 2),
             }
             headers = {"X-API-Key": self.config[CONF_API_KEY]}
             session = async_get_clientsession(self.hass)
             async with session.post(api_url, json=payload, headers=headers, timeout=10) as resp:
                 if resp.status == 200:
                     _LOGGER.debug(f"Cloud report sent: PeakGuard Cleared: {payload['grid_power_kw']} kW")
+                    self._schedule_graph_refresh()
         except Exception as e:
             _LOGGER.error(f"Failed to report peak clear: {e}")
 
@@ -1345,13 +1365,17 @@ class PeakGuard:
             api_url = f"{self._base_api_url}/report_peak_failure"
             payload = {
                 "grid_power_kw": round(grid_w / 1000.0, 2),
-                "limit_kw": round(limit_w / 1000.0, 2)
+                "limit_kw": round(limit_w / 1000.0, 2),
+                "trigger_kind": resolve_peak_trigger_kind(getattr(self.coordinator, "data", None)),
             }
             headers = {"X-API-Key": self.config[CONF_API_KEY]}
             session = async_get_clientsession(self.hass)
             async with session.post(api_url, json=payload, headers=headers, timeout=10) as resp:
                 if resp.status == 200:
-                    _LOGGER.debug(f"Cloud report sent: PeakGuard Failure: {payload['grid_power_kw']} kW")
+                    _LOGGER.debug(
+                        f"Cloud report sent: PeakGuard Failure: {payload['grid_power_kw']} kW "
+                        f"({payload['trigger_kind']})"
+                    )
         except Exception as e:
             _LOGGER.error(f"Failed to report peak failure: {e}")
 
