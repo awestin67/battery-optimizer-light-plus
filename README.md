@@ -1,5 +1,7 @@
 # 🔋 Battery Optimizer Light Plus
 
+🌐 **Language:** English | [Svenska](README.sv.md)
+
 <img src="https://raw.githubusercontent.com/awestin67/battery-optimizer-light-plus/main/custom_components/battery_optimizer_light_plus/brand/logo.png" alt="Logo" width="200"/>
 
 [![HACS](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://github.com/hacs/integration)
@@ -8,134 +10,134 @@
 
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=awestin67&repository=battery-optimizer-light-plus&category=integration)
 
-**Battery Optimizer Light Plus** är en lättviktig hybridlösning som kopplar din Home Assistant till en smart molntjänst för hembatterier.
+**Battery Optimizer Light Plus** is a lightweight hybrid solution that connects your Home Assistant instance to a smart cloud optimization service for home batteries.
 
-Systemet kombinerar **Molnintelligens** (prisoptimering och arbitrage) med **Lokal Kraft** (blixtsnabb effektvakt/peak shaving direkt i Home Assistant). Allt är samlat i **en enda integration** där du väljer din batterityp vid installationen.
+The system combines **Cloud Intelligence** (price optimization and arbitrage) with **Local Power** (fast real-time peak shaving directly in Home Assistant). Everything is packaged in **one single integration** where you choose your battery brand during setup.
 
-**Innehåll:** [Funktioner](#funktioner) · [Stödda batterier](#stodda-batterier) · [Installation](#installation) · [Sensorer](#sensorer) · [Felsökning](#felsokning) · [Guider](#guider)
+**Contents:** [Features](#features) · [Supported Batteries](#supported-batteries) · [Installation](#installation) · [Sensors](#sensors) · [Troubleshooting](#troubleshooting) · [Guides](#guides)
 
 ---
 
-<a id="funktioner"></a>
-## ✨ Funktioner
+<a id="features"></a>
+## ✨ Features
 
-| Funktion | Beskrivning |
+| Feature | Description |
 | :--- | :--- |
-| 📈 **Prisoptimering (Arbitrage)** | Laddar när elen är billig och säljer/laddar ur när den är dyr, baserat på spotpriser och prognoser. |
-| 🛡️ **Smart Effektvakt (Peak Shaving)** | Övervakar husets nettolast i realtid och kapar effekttoppar lokalt. Kan pausas eller justeras från molnet och har inbyggd hysteres mot "fladder". |
-| 🤖 **Zero-Config Automation** | Integrationen lyssnar på molnets beslut och styr batteriet själv. Inga YAML-skript eller automationer krävs. |
-| 📊 **Analys** | Följ besparingar och effekttoppar i [Web Dashboard](https://battery-prod.awestinconsulting.se). |
-| 🚫 **Zero Export** | Tar emot en dynamisk exportgräns (kW) från molnet så att du inte förlorar pengar på att sälja solel vid negativa priser. För AC-kopplade solceller (t.ex. SolarEdge) finns [Blueprint och guide](docs/SOLAREDGE_ZERO_EXPORT_GUIDE.md). |
-| 🚗 **Smart elbilsladdning** | Skyddar hembatteriet mot urladdning vid billaddning (`HOLD`/`IDLE`) och stöder **EV-säkert huslaststöd & effektvakt** när laddboxens effektsensor (W/kW) är inkopplad. Stödjer schemaläggning i webbapp och dynamisk laddoptimering i HA för 1–2 bilar. [Guide](docs/SMART_EV_CHARGING_GUIDE.md) |
-| 🚿 **Smart Varmvattenoptimering (VVB)** | Värmer varmvattenberedare eller aktiverar plusvärme/SG Ready vid solöverskott och billig el. [Guide](docs/WATER_HEATER_GUIDE.md) |
-| ⏸️ **Extern Paus (CheckWatt m.fl.)** | Peka ut en paus-sensor så släpper optimeraren kontrollen och batteriet sätts i `IDLE`. |
-| 🔌 **Off-grid & Strömavbrott** | Optimeraren pausas automatiskt när huset är off-grid. För Sonnen detekteras det automatiskt via batteriets API. |
+| 📈 **Price Optimization (Arbitrage)** | Charges when electricity is cheap and sells/discharges when it is expensive, based on spot prices and forecasts. |
+| 🛡️ **Smart PeakGuard (Peak Shaving)** | Monitors the house's net load in real time and shaves power peaks locally. Can be paused or adjusted from the cloud and includes built-in hysteresis to prevent oscillation. |
+| 🤖 **Zero-Config Automation** | The integration listens to cloud decisions and controls your battery automatically. No YAML scripts or automations required. |
+| 📊 **Analytics** | Track savings and power peaks in the [Web Dashboard](https://battery-prod.awestinconsulting.se). |
+| 🚫 **Zero Export** | Receives a dynamic export limit (kW) from the cloud so you avoid losing money exporting solar power during negative electricity prices. For AC-coupled solar inverters (e.g., SolarEdge), see the [Blueprint and guide](docs/en/SOLAREDGE_ZERO_EXPORT_GUIDE.md). |
+| 🚗 **Smart EV Charging** | Protects the home battery from discharging into your EV (`HOLD`/`IDLE`) and supports **EV-safe house load support & PeakGuard** when your EV charger's power sensor (W/kW) is configured. Supports scheduling in the web app and dynamic charging optimization in HA for 1–2 cars. [Guide](docs/en/SMART_EV_CHARGING_GUIDE.md) |
+| 🚿 **Smart Water Heater Optimization (VVB)** | Heats your water heater or triggers heat pump boost / SG Ready during solar surplus and cheap electricity hours. [Guide](docs/en/WATER_HEATER_GUIDE.md) |
+| ⏸️ **External Pause (CheckWatt, etc.)** | Point to a pause sensor and the optimizer releases control and sets the battery to `IDLE`. |
+| 🔌 **Off-Grid & Power Outages** | The optimizer automatically pauses when the house is off-grid. For Sonnen, this is detected automatically via the battery API. |
 
 <details>
-<summary>Vilka tillstånd känner integrationen igen på sensorerna?</summary>
+<summary>Which sensor states does the integration recognize?</summary>
 
-* **Elbilsladdning:** `on`, `true`, `1`, `charging`, `boosting`, `på`, `charge`, `sant` samt numeriska effektvärden `> 0` W.
-* **Extern paus:** `on`, `true`, `1`, `active`, `yes`, `på` eller `sant`.
+* **EV Charging:** `on`, `true`, `1`, `charging`, `boosting`, `på`, `charge`, `sant`, as well as numeric power values `> 0` W.
+* **External Pause:** `on`, `true`, `1`, `active`, `yes`, `på`, or `sant`.
 </details>
 
 ---
 
-<a id="stodda-batterier"></a>
-## 🔌 Stödda batterier
+<a id="supported-batteries"></a>
+## 🔌 Supported Batteries
 
-| Batteri | Kräver | Styrning |
+| Battery | Requires | Control |
 | :--- | :--- | :--- |
-| ☀️ [Sonnen](#sonnen) | API v2 + Auth-Token | Lokalt API (EMS Site Limits på nyare firmware) |
-| 🌑 [Huawei Luna2000](#huawei-luna2000) | Officiella `Huawei Solar`-integrationen | Via Home Assistant |
+| ☀️ [Sonnen](#sonnen) | API v2 + Auth-Token | Local API (EMS Site Limits on newer firmware) |
+| 🌑 [Huawei Luna2000](#huawei-luna2000) | Official `Huawei Solar` integration | Via Home Assistant |
 | ⚡ [Homevolt](#homevolt) | [Homevolt Local](https://github.com/JohNan/homeassistant-homevolt-local) (HACS) | Via Home Assistant |
 | 🔌 [Solis Modbus](#solis-modbus) | [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS) | Via Home Assistant |
 | 🔋 [Sigenergy](#sigenergy) | [Sigenergy-Local-Modbus](https://github.com/TypQxQ/Sigenergy-Local-Modbus) (HACS) | Via Home Assistant |
 | 🔋 [Solinteg](#solinteg) | [SolaX Inverter Modbus](https://github.com/wills106/homeassistant-solax-modbus) (HACS) | Via Home Assistant |
-| ☀️ [Kostal Plenticore](#kostal-plenticore) | Officiella `Kostal Plenticore`-integrationen + Modbus TCP | Modbus TCP |
-| ☁️ [Generic / Light](#generic-light) | Egna sensorer och automationer | Du styr själv |
+| ☀️ [Kostal Plenticore](#kostal-plenticore) | Official `Kostal Plenticore` integration + Modbus TCP | Modbus TCP |
+| ☁️ [Generic / Light](#generic-light) | Your own sensors and automations | Controlled by you |
 
-För alla märken utom Generic hittas de flesta mät- och styrentiteter automatiskt med **Auto-Discovery**.
+For all brands except Generic, most measurement and control entities are found automatically via **Auto-Discovery**.
 
 <a id="sonnen"></a>
 ### ☀️ Sonnen
-Stödjer alla vanliga generationer av SonnenBatterie (inklusive **eco 8**, **eco 9** och **eco 10**). Kräver att **API v2** är aktiverat i batteriet.
+Supports all common generations of SonnenBatterie (including **eco 8**, **eco 9**, and **eco 10**). Requires **API v2** to be enabled on the battery.
 
-* **Auth-Token:** Logga in på ditt batteri (`http://<IP-ADRESS>/dash/login`) som *User*, välj **Software integration**, slå på **JSON API** (Read & Write) och kopiera ditt Auth-Token.
-* **Äldre system (< 1.35.14, t.ex. eco 8):** Detekteras automatiskt och styrs via klassisk styrning (manuella setpoints och driftlägesväxling).
-* **Backup Reserv (EM_USOC):** Om du använder Sonnens backup-funktion läser integrationen av din reserverade nivå (t.ex. 5 %). Reserven döljs lokalt så att molnet ser ditt tillgängliga fönster som 0–100 %.
+* **Auth-Token:** Log in to your battery (`http://<IP-ADDRESS>/dash/login`) as *User*, open **Software integration**, enable **JSON API** (Read & Write), and copy your Auth-Token.
+* **Older systems (< 1.35.14, e.g., eco 8):** Automatically detected and controlled via classic control (manual setpoints and operating mode switching).
+* **Backup Reserve (EM_USOC):** If you use Sonnen's backup feature, the integration reads your reserved level (e.g., 5%). The reserve is hidden locally so the cloud sees your usable window as 0–100%.
 
   > [!IMPORTANT]
-  > Dra av reserven från din *totala batterikapacitet* när du konfigurerar batteriet i molnportalen (t.ex. 22 kWh − 5 % = 20,9 kWh), annars räknar AI:n fel på tillgänglig energi.
+  > Subtract the reserve from your *total battery capacity* when configuring the battery in the cloud portal (e.g., 22 kWh − 5% = 20.9 kWh), otherwise the AI will miscalculate available energy.
 
 <details>
-<summary><b>Moderna system &amp; EMS Site Limits (firmware ≥ 1.35.14, t.ex. eco 10)</b></summary>
+<summary><b>Modern Systems &amp; EMS Site Limits (firmware ≥ 1.35.14, e.g., eco 10)</b></summary>
 
-Integrationen identifierar firmwareversionen och styr batteriet via Sonnens inbyggda Energy Management System (`PUT /api/v2/site/limits`). Istället för manuella setpoints och slitande driftlägesväxlingar sätter optimeraren hårdvarugränser och låter batteriets egen elektronik sköta finregleringen.
+The integration detects the firmware version and controls the battery via Sonnen's built-in Energy Management System (`PUT /api/v2/site/limits`). Instead of manual setpoints and frequent operating mode switching, the optimizer sets hardware limits and lets the battery's own electronics handle fine-grained regulation.
 
-* **⚡ Hårdvaru-PeakGuard:** Importtaket vid elmätaren (`p_gcp_max_import_limit`) sätts direkt i växelriktarens mätkrets och kapar spikar autonomt på millisekunder.
-* **🔄 Asymmetrisk styrning i IDLE &amp; HOLD:**
+* **⚡ Hardware PeakGuard:** The grid import ceiling (`p_gcp_max_import_limit`) is set directly in the inverter's metering loop and shaves spikes autonomously in milliseconds.
+* **🔄 Asymmetric Control in IDLE &amp; HOLD:**
 
-  | Läge | Beteende |
+  | Mode | Behavior |
   | :--- | :--- |
-  | **Normal IDLE** | Standard egenförbrukning – batteriet absorberar solel och täcker huslaster fritt. |
-  | **Skyddad Solladdning (IDLE)** | Batteriet laddas av sol men spärras från urladdning till huset (`p_bess_inv_max_export_limit: 0`), så att billig solel sparas till en planerad dyr kvällstopp. |
-  | **Smart Sol-Export (HOLD)** | Vid höga elpriser spärras solladdning (`p_bess_inv_max_import_limit: 0`) för att sälja all solel till toppris, medan urladdning hålls öppen för att parera moln och matlagningsspikar. |
-  | **Ren HOLD** | Både laddning och urladdning fryses (`0 W`) vid buffertskydd eller fryst batteri. |
+  | **Normal IDLE** | Standard self-consumption – the battery absorbs solar energy and covers house loads freely. |
+  | **Protected Solar Charging (IDLE)** | The battery charges from solar but is blocked from discharging to the house (`p_bess_inv_max_export_limit: 0`), saving cheap solar energy for a planned expensive evening peak. |
+  | **Smart Solar Export (HOLD)** | During high electricity prices, solar charging is blocked (`p_bess_inv_max_import_limit: 0`) to sell all solar power at peak prices, while discharging remains open to handle clouds and cooking spikes. |
+  | **Pure HOLD** | Both charging and discharging are frozen (`0 W`) for buffer protection or a frozen battery. |
 
-* **🚫 Minuspriser (Zero Export):** Nätexporten spärras (`p_gcp_max_export_limit: 0`) och allt överskott styrs gratis in i batteriet.
-* **🛡️ Failsafe Watchdog:** Gränserna ställs i RAM (sparar flashminnet) med en 10-minuters watchdog (`PT600S`) som återställer normalläge om nätverket går ner.
+* **🚫 Negative Prices (Zero Export):** Grid export is blocked (`p_gcp_max_export_limit: 0`) and all surplus is routed into the battery for free.
+* **🛡️ Failsafe Watchdog:** Limits are stored in RAM (saving flash memory wear) with a 10-minute watchdog (`PT600S`) that restores normal operation if the network goes down.
 </details>
 
 <a id="huawei-luna2000"></a>
 ### 🌑 Huawei Luna2000
-Styr Huawei-batterier via den officiella Home Assistant-integrationen.
+Controls Huawei batteries via the official Home Assistant integration.
 
-* **Krav:** En fungerande, förkonfigurerad installation av `Huawei Solar`-integrationen (`wlcrs/huawei_solar`) konfigurerad med **Elevate permissions** (installatörsbehörighet för Modbus-skrivning).
-* **Ladda från nätet (AC-laddning):** Funktionen *Ladda från växelström / Charge from AC* (`switch.*_charge_from_grid`) måste vara tillåten i växelriktaren/FusionSolar. Integrationen slår även automatiskt på `switch.*_charge_from_grid` i Home Assistant inför tvingad laddning (`CHARGE`) om switchen står i läge `off`.
-* **Enhetsval:** Välj **batterienheten** (*Batteries* / LUNA2000) – inte växelriktaren (SUN2000) – i konfigurationsflödet.
-* **Notera:** Batterisensorn inverteras automatiskt så att **Plus (+)** betyder att batteriet **laddar** och **Minus (−)** att det **laddar ur**, vilket matchar Huawei Solar-integrationen.
+* **Requirement:** A working, pre-configured installation of the `Huawei Solar` integration (`wlcrs/huawei_solar`) configured with **Elevate permissions** (installer permissions for Modbus writes).
+* **Charge from AC (Grid Charging):** The *Charge from AC* feature (`switch.*_charge_from_grid`) must be allowed in the inverter/FusionSolar. The integration also automatically turns on `switch.*_charge_from_grid` in Home Assistant before forced charging (`CHARGE`) if the switch is `off`.
+* **Device Selection:** Select the **battery device** (*Batteries* / LUNA2000) – not the inverter (SUN2000) – in the config flow.
+* **Note:** The battery power sensor is automatically inverted so that **Plus (+)** means the battery is **charging** and **Minus (−)** means it is **discharging**, matching the Huawei Solar integration.
 
 <a id="homevolt"></a>
 ### ⚡ Homevolt
-Styr Homevolt-batterier lokalt via Home Assistant.
+Controls Homevolt batteries locally via Home Assistant.
 
-* **Krav:** [Homevolt Local](https://github.com/JohNan/homeassistant-homevolt-local) (HACS) måste vara installerad och konfigurerad först.
-* **Notera:** *Auto-Discovery* hittar dina sensorer för SoC, batteri, nät och huslast.
+* **Requirement:** [Homevolt Local](https://github.com/JohNan/homeassistant-homevolt-local) (HACS) must be installed and configured first.
+* **Note:** *Auto-Discovery* automatically finds your sensors for SoC, battery power, grid exchange, and house load.
 
 <a id="solis-modbus"></a>
 ### 🔌 Solis Modbus
-Styr Solis-batterier lokalt via Pho3niX90:s Solis Modbus-integration.
+Controls Solis batteries locally via Pho3niX90's Solis Modbus integration.
 
-* **Krav:** [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS), förkonfigurerad.
-* **Kompatibilitet:** Optimerad primärt för **Solis S6 Hybrid** (EH-modeller).
-* **Notera:** *Auto-Discovery* letar upp mät- och styrentiteter och anpassar sig till olika språk och versioner av integrationen.
+* **Requirement:** [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS), pre-configured.
+* **Compatibility:** Primarily optimized for **Solis S6 Hybrid** (EH models).
+* **Note:** *Auto-Discovery* locates measurement and control entities and adapts to different languages and versions of the integration.
 
 <a id="sigenergy"></a>
 ### 🔋 Sigenergy
-Styr Sigenergy-växelriktare lokalt via Modbus.
+Controls Sigenergy inverters locally via Modbus.
 
-* **Krav:** [Sigenergy-Local-Modbus](https://github.com/TypQxQ/Sigenergy-Local-Modbus) (HACS), förkonfigurerad.
-* **Notera:** *Auto-Discovery* letar upp entiteterna och känner av om integrationen använder W eller kW och sköter omvandlingen.
+* **Requirement:** [Sigenergy-Local-Modbus](https://github.com/TypQxQ/Sigenergy-Local-Modbus) (HACS), pre-configured.
+* **Note:** *Auto-Discovery* locates the entities and automatically detects whether the integration reports W or kW and converts accordingly.
 
 <a id="solinteg"></a>
 ### 🔋 Solinteg
-Styr Solinteg-växelriktare lokalt via Modbus.
+Controls Solinteg inverters locally via Modbus.
 
-* **Viktigt krav:** Du *måste* använda [SolaX Inverter Modbus](https://github.com/wills106/homeassistant-solax-modbus) (HACS). Trots namnet har den inbyggt stöd för Solinteg. Andra Solinteg-integrationer stöds inte eftersom de saknar standardiserade styrentiteter.
-* **Notera:** *Auto-Discovery* letar upp mät- och styrentiteter från SolaX-integrationen.
+* **Important Requirement:** You *must* use [SolaX Inverter Modbus](https://github.com/wills106/homeassistant-solax-modbus) (HACS). Despite its name, it has built-in support for Solinteg. Other Solinteg integrations are not supported because they lack standardized control entities.
+* **Note:** *Auto-Discovery* locates measurement and control entities from the SolaX integration.
 
 <a id="kostal-plenticore"></a>
 ### ☀️ Kostal Plenticore
-Styr Kostal Plenticore-växelriktare med hembatteri (t.ex. BYD Battery-Box) via Modbus TCP.
+Controls Kostal Plenticore inverters with a home battery (e.g., BYD Battery-Box) via Modbus TCP.
 
-* **Krav:**
-  1. Den officiella integrationen [Kostal Plenticore](https://www.home-assistant.io/integrations/kostal_plenticore/) måste vara installerad (läser SoC, husförbrukning, solproduktion och nätutbyte).
-  2. **Aktivera extern Modbus-styrning:** Logga in i växelriktarens webbgränssnitt som *Installatör*, gå till **Inställningar → Batterihantering** och välj batteriläge **"Extern styrning via Modbus-protokoll (TCP)"**. Kontrollera att Modbus TCP är aktiverat (standardport `1502`, enhets-ID `71`).
-* **Notera:** *Auto-Discovery* hittar växelriktaren, hämtar IP-adressen från Home Assistant och länkar samman sensorerna (`battery_soc`, `Home_P`, `Dc_P`, `Grid_P`, `Inverter:State`).
+* **Requirements:**
+  1. The official [Kostal Plenticore](https://www.home-assistant.io/integrations/kostal_plenticore/) integration must be installed (reads SoC, house consumption, solar production, and grid exchange).
+  2. **Enable external Modbus control:** Log in to the inverter's web interface as *Installer*, go to **Settings → Battery Management**, and select battery mode **"External via Modbus protocol (TCP)"**. Verify that Modbus TCP is enabled (default port `1502`, unit ID `71`).
+* **Note:** *Auto-Discovery* finds the inverter, retrieves the IP address from Home Assistant, and links the sensors (`battery_soc`, `Home_P`, `Dc_P`, `Grid_P`, `Inverter:State`).
 
 <a id="generic-light"></a>
 ### ☁️ Generic / Light
-För dig som bara vill hämta optimeringsbeslut och räkna ut last lokalt, men styra batteriet via egna automationer. Se [installationsguiden för Generic](docs/GENERIC_BATTERY_SETUP.md), som även innehåller färdiga automations- och skriptexempel.
+For users who only want to fetch optimization decisions and calculate house load locally, while controlling the battery via their own automations. See the [Generic Battery Setup Guide](docs/en/GENERIC_BATTERY_SETUP.md), which also includes ready-to-use automation and script examples.
 
 ---
 
@@ -143,96 +145,96 @@ För dig som bara vill hämta optimeringsbeslut och räkna ut last lokalt, men s
 ## 📦 Installation
 
 ### Via HACS
-**Snabbast:** klicka på knappen överst för att öppna integrationen direkt i HACS. Annars:
+**Fastest way:** click the button at the top of this page to open the integration directly in HACS. Otherwise:
 
-1. Öppna **HACS** → **Integrationer** och sök efter **Battery Optimizer Light Plus**.
-2. Klicka på **Ladda ner** och starta om Home Assistant vid behov.
+1. Open **HACS** → **Integrations** and search for **Battery Optimizer Light Plus**.
+2. Click **Download** and restart Home Assistant if prompted.
 
 <details>
-<summary><b>Installera som anpassat arkiv (om den inte syns i standardkatalogen)</b></summary>
+<summary><b>Install as a custom repository (if not visible in the default catalog)</b></summary>
 
-1. Gå till **HACS** → **Integrationer**.
-2. Klicka på de tre prickarna uppe till höger och välj **Anpassade arkiv (Custom repositories)**.
-3. Lägg till URL `https://github.com/awestin67/battery-optimizer-light-plus` och kategori **Integration**.
-4. Ladda ner "Battery Optimizer Light Plus" och starta om Home Assistant.
+1. Go to **HACS** → **Integrations**.
+2. Click the three dots in the top-right corner and select **Custom repositories**.
+3. Add the URL `https://github.com/awestin67/battery-optimizer-light-plus` with category **Integration**.
+4. Download "Battery Optimizer Light Plus" and restart Home Assistant.
 </details>
 
-### Konfiguration
-1. Gå till **Inställningar** → **Enheter & Tjänster** → **Lägg till integration** och sök efter **Battery Optimizer Light Plus**.
-2. Följ guiden:
+### Configuration
+1. Go to **Settings** → **Devices & Services** → **Add Integration** and search for **Battery Optimizer Light Plus**.
+2. Follow the setup wizard:
 
-   | Steg | Innehåll |
+   | Step | Description |
    | :--- | :--- |
-   | **1** | Välj batterityp (Sonnen, Huawei, Homevolt, Solis Modbus, Sigenergy, Solinteg, Kostal Plenticore, Generic). |
-   | **2** | Fyll i batterispecifika uppgifter (t.ex. IP och API-token för Sonnen, eller enheter för Huawei). |
-   | **3** | Fyll i din API-nyckel från Dashboarden. Utom för **Generic** hittas de flesta entiteter automatiskt; för Generic pekar du själv ut sensorerna. |
-   | **4** *(valfritt)* | **Husets totala förbrukning.** Saknar du en pålitlig nätutbytes-sensor men har en sensor för husets totala last kan du välja den här. Lämna då Grid Sensor tomt. |
-   | **5** *(valfritt)* | **Elbilsladdning-sensor** för smart elbilsstöd. |
-   | **6** *(valfritt)* | **Pausa Battery Optimizer**-sensor om du använder externa stödtjänster (t.ex. CheckWatt). |
-   | **7** *(valfritt)* | **Off-grid / Strömavbrott**-sensor för att pausa optimeraren vid nätbortfall. |
+   | **1** | Select your battery type (Sonnen, Huawei Luna2000, Homevolt, Solis Modbus, Sigenergy, Solinteg, Kostal Plenticore, Generic). |
+   | **2** | Enter battery-specific details (e.g., IP address and API token for Sonnen, or device selection for Huawei). |
+   | **3** | Enter your API Key from the Dashboard. Except for **Generic**, most entities are discovered automatically; for Generic, select your sensors manually. |
+   | **4** *(optional)* | **House Total Load Sensor.** If you lack a reliable grid exchange sensor but have a sensor for total house load, select it here and leave Grid Sensor empty. |
+   | **5** *(optional)* | **EV Charging Sensor** for smart EV charging protection and support. |
+   | **6** *(optional)* | **Pause Battery Optimizer** sensor if you use external grid services (e.g., CheckWatt). |
+   | **7** *(optional)* | **Off-grid / Power Outage** sensor to pause the optimizer during grid outages. |
 
 > [!TIP]
-> Klicka på **"Konfigurera"** på integrationen när som helst för att ändra sensorer eller aktivera inställningar som **"Invertera Batteri Sensor"** (användbart om din växelriktare rapporterar Plus för laddning).
+> Click **"Configure"** on the integration at any time to change sensors or toggle options such as **"Invert Battery Sensor"** (useful if your inverter reports positive values for charging).
 
 ---
 
-<a id="sensorer"></a>
-## ℹ️ Sensorer
+<a id="sensors"></a>
+## ℹ️ Sensors
 
-När systemet är igång skapas sensorer för att övervaka optimeringen.
+Once running, the integration creates sensors to monitor the optimization.
 
-### Beslut och styrning
-| Sensor | Beskrivning |
+### Decisions and Control
+| Sensor | Description |
 | :--- | :--- |
-| ⚡ `sensor.optimizer_light_action` | Aktuellt molnbeslut: `CHARGE`, `DISCHARGE`, `HOLD`, `IDLE`. |
-| 🎯 `sensor.optimizer_light_charge_target` | Önskad laddningseffekt (W, alltid positivt). |
-| 🎯 `sensor.optimizer_light_discharge_target` | Önskad urladdningseffekt (W, alltid positivt). |
-| ⏭️ `sensor.optimizer_light_next_action` | Nästa kommande molnbeslut. |
-| 🕒 `sensor.optimizer_light_next_action_time` | Tidpunkt då nästa beslut förväntas. |
-| 🚫 `sensor.optimizer_light_dynamic_export_limit` | Dynamisk exportgräns i kW (t.ex. `0.0` vid Zero Export, okänd om molnet inte begränsar). |
+| ⚡ `sensor.optimizer_light_action` | Current cloud decision: `CHARGE`, `DISCHARGE`, `HOLD`, `IDLE`. |
+| 🎯 `sensor.optimizer_light_charge_target` | Desired charge power (W, always positive). |
+| 🎯 `sensor.optimizer_light_discharge_target` | Desired discharge power (W, always positive). |
+| ⏭️ `sensor.optimizer_light_next_action` | Next upcoming cloud decision. |
+| 🕒 `sensor.optimizer_light_next_action_time` | Timestamp when the next decision is expected. |
+| 🚫 `sensor.optimizer_light_dynamic_export_limit` | Dynamic export limit in kW (e.g., `0.0` during Zero Export, unknown if unrestricted by the cloud). |
 
-### Effektvakt och last
-| Sensor | Beskrivning |
+### PeakGuard and Load
+| Sensor | Description |
 | :--- | :--- |
-| 🛡️ `sensor.optimizer_light_peakguard_status` | Status för lokala effektvakten (t.ex. `Monitoring`, `Triggered`, `Paused`). |
-| 🛑 `sensor.optimizer_light_peak_limit` | Effektgräns (W) som effektvakten försvarar. |
-| 🏠 `sensor.optimizer_light_virtual_load` | Husets beräknade nettolast i realtid (W). |
-| 🏠 `sensor.optimizer_light_house_consumption` | Husets faktiska förbrukning (W) som skickas till molnet. |
+| 🛡️ `sensor.optimizer_light_peakguard_status` | Status of the local PeakGuard (e.g., `Monitoring`, `Triggered`, `Paused`). |
+| 🛑 `sensor.optimizer_light_peak_limit` | Power limit (W) defended by PeakGuard. |
+| 🏠 `sensor.optimizer_light_virtual_load` | Calculated real-time house net load (W). |
+| 🏠 `sensor.optimizer_light_house_consumption` | Actual house consumption (W) reported to the cloud. |
 
-### Batteri
-| Sensor | Beskrivning |
+### Battery
+| Sensor | Description |
 | :--- | :--- |
-| 🔌 `sensor.sonnen_grid_in_out` *(Sonnen)* | Nätutbyte i realtid (W). **+** = importerar, **−** = exporterar. |
-| 🔋 `sensor.*_battery_in_out` *(Sonnen, Huawei, Homevolt)* | Batteriets effekt (W). Standard är **−** = laddar; för Huawei är det inverterat. |
-| 📊 `sensor.*_soc` *(Sonnen, Huawei, Homevolt)* | Laddningsnivå (%). |
-| 🛡️ `sensor.*_sonnen_backup_reserv` *(Sonnen)* | Inställd hårdvarureserv för strömavbrott (%), så du kan verifiera vilken reserv molnet räknar med. |
+| 🔌 `sensor.sonnen_grid_in_out` *(Sonnen)* | Real-time grid exchange (W). **+** = importing, **−** = exporting. |
+| 🔋 `sensor.*_battery_in_out` *(Sonnen, Huawei, Homevolt)* | Battery power (W). Default is **−** = charging; for Huawei it is inverted. |
+| 📊 `sensor.*_soc` *(Sonnen, Huawei, Homevolt)* | State of Charge (%). |
+| 🛡️ `sensor.*_sonnen_backup_reserv` *(Sonnen)* | Configured hardware backup reserve (%), so you can verify what reserve the cloud accounts for. |
 
-### Analys, VVB och elbil
-| Sensor | Beskrivning |
+### Analytics, Water Heater (VVB), and EV
+| Sensor | Description |
 | :--- | :--- |
-| 💰 `sensor.optimizer_light_daily_savings` | Dagens besparing (SEK). |
-| 🤖 `sensor.optimizer_light_ai_summary` | Daglig AI-sammanfattning (hela texten i attributet `summary_text`). |
-| 📉 `sensor.battery_optimizer_graph_data` | Graf-data (historik och prognos) i JSON-attribut, används av ApexCharts. |
-| 🚿 `binary_sensor.optimizer_light_vvb_boost` | `on` när varmvatten/plusvärme ska aktiveras. |
-| ℹ️ `sensor.optimizer_light_vvb_orsak` | Förklaring till varför VVB körs eller pausas. |
-| 🚗 `sensor.optimizer_light_ev_schedule` | Dynamiskt laddschema för elbilar (V2, JSON i attributet `schedules`). |
+| 💰 `sensor.optimizer_light_daily_savings` | Today's savings (SEK). |
+| 🤖 `sensor.optimizer_light_ai_summary` | Daily AI summary (full text in the `summary_text` attribute). |
+| 📉 `sensor.battery_optimizer_graph_data` | Graph data (history and forecast) in JSON attributes, used by ApexCharts. |
+| 🚿 `binary_sensor.optimizer_light_vvb_boost` | `on` when water heater / heat pump boost should be activated. |
+| ℹ️ `sensor.optimizer_light_vvb_orsak` | Explanation of why VVB boost is active or paused. |
+| 🚗 `sensor.optimizer_light_ev_schedule` | Dynamic charging schedule for EVs (V2, JSON in the `schedules` attribute). |
 
-📊 Färdiga dashboard-kort för AI-sammanfattning, nästa planerade åtgärd, EV-laddschema och ApexCharts finns i [`docs/DASHBOARD_EXAMPLES.md`](docs/DASHBOARD_EXAMPLES.md).
+📊 Ready-to-use dashboard cards for the AI summary, next scheduled action, EV charging schedule, and ApexCharts are available in [`docs/en/DASHBOARD_EXAMPLES.md`](docs/en/DASHBOARD_EXAMPLES.md).
 
 ---
 
-<a id="felsokning"></a>
-## 🐞 Felsökning
+<a id="troubleshooting"></a>
+## 🐞 Troubleshooting
 
-Aktivera debug-loggning om du vill verifiera styrningen eller se vilken data som skickas till och från molnet.
+Enable debug logging if you want to verify battery control or inspect the data sent to and from the cloud.
 
-**Alternativ 1 – via Home Assistant (rekommenderas, ingen omstart):**
-1. Gå till **Inställningar** → **Enheter och tjänster** och leta upp **Battery Optimizer Light Plus**.
-2. Klicka på **⋮** och välj **"Aktivera felsökningsloggning"**.
-3. Låt integrationen köra några minuter.
-4. Välj **"Inaktivera felsökningsloggning"** – Home Assistant laddar då ner en färdig loggfil.
+**Option 1 – via Home Assistant UI (recommended, no restart required):**
+1. Go to **Settings** → **Devices & Services** and locate **Battery Optimizer Light Plus**.
+2. Click **⋮** and select **"Enable debug logging"**.
+3. Let the integration run for a few minutes.
+4. Select **"Disable debug logging"** – Home Assistant will automatically download a ready-to-share log file.
 
-**Alternativ 2 – permanent via `configuration.yaml`** (kräver omstart):
+**Option 2 – permanent via `configuration.yaml`** (requires restart):
 
 ```yaml
 logger:
@@ -241,32 +243,32 @@ logger:
     custom_components.battery_optimizer_light_plus: debug
 ```
 
-Loggarna finns under **Inställningar** → **System** → **Loggar**.
+Logs are available under **Settings** → **System** → **Logs**.
 
-**Nyckelord att söka efter:**
+**Keywords to search for** *(log messages from the integration are written in Swedish)*:
 
-| Nyckelord | Visar |
+| Keyword | Shows |
 | :--- | :--- |
-| `Light-Request` | Payloaden som skickas till molnet (batterityp, version, SoC, förbrukning). |
-| `Verkställer beslut via Sonnen Site Limits` | Att EMS Site Limits skickas lokalt till Sonnen. |
-| `Sonnen är i driftläge` | Driftlägeskontroller och växlingar till Mode 2. |
-| `PeakGuard` | När effektvakten aktiveras eller justerar effekten. |
+| `Light-Request` | Payload sent to the cloud (battery type, version, SoC, consumption). |
+| `Verkställer beslut via Sonnen Site Limits` | Confirms that EMS Site Limits are being sent locally to Sonnen. |
+| `Sonnen är i driftläge` | Operating mode checks and transitions to Mode 2. |
+| `PeakGuard` | When PeakGuard activates or adjusts power limits. |
 
 ---
 
-<a id="guider"></a>
-## 📚 Guider & dokumentation
+<a id="guides"></a>
+## 📚 Guides & Documentation
 
-| Guide | Innehåll |
+| Guide | Contents |
 | :--- | :--- |
-| [Generic / övriga batterier](docs/GENERIC_BATTERY_SETUP.md) | Förberedelser, automation och skript för batterier utan inbyggt stöd. |
-| [Smart elbilsladdning](docs/SMART_EV_CHARGING_GUIDE.md) | Schemaläggning i webbapp, realtidsskydd och dynamisk laddning för 1–2 bilar. |
-| [Varmvattenoptimering (VVB)](docs/WATER_HEATER_GUIDE.md) | Koppla switch, värmepump eller Shelly-relä. |
-| [Dashboard-exempel](docs/DASHBOARD_EXAMPLES.md) | AI-sammanfattning, nästa åtgärd och ApexCharts. |
-| [SolarEdge Zero Export](docs/SOLAREDGE_ZERO_EXPORT_GUIDE.md) | Blueprint och guide för AC-kopplade solceller. |
-| [Arkitektur](docs/ARCHITECTURE.md) | Hur molnet och den lokala integrationen samverkar. |
+| [Generic / Other Batteries](docs/en/GENERIC_BATTERY_SETUP.md) | Prerequisites, automations, and scripts for batteries without native control. |
+| [Smart EV Charging](docs/en/SMART_EV_CHARGING_GUIDE.md) | Web app scheduling, real-time protection, and dynamic charging for 1–2 cars. |
+| [Water Heater Optimization (VVB)](docs/en/WATER_HEATER_GUIDE.md) | Connect a smart switch, heat pump, or Shelly relay. |
+| [Dashboard Examples](docs/en/DASHBOARD_EXAMPLES.md) | AI summary, next action, EV schedule, and ApexCharts cards. |
+| [SolarEdge Zero Export](docs/en/SOLAREDGE_ZERO_EXPORT_GUIDE.md) | Blueprint and guide for AC-coupled solar inverters. |
+| [Architecture](docs/en/ARCHITECTURE.md) | How the cloud service and local integration work together. |
 
 ---
 
-## 📄 Licens
-Distribueras under GPL v3. Se [LICENSE](LICENSE).
+## 📄 License
+Distributed under GPL v3. See [LICENSE](LICENSE).

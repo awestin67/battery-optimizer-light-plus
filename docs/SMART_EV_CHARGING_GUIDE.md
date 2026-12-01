@@ -1,6 +1,6 @@
 # 🚗 Smart Elbilsladdning (EV Planner & Integration)
 
-[← Tillbaka till README](../README.md)
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/SMART_EV_CHARGING_GUIDE.md) | Svenska
 
 Battery Optimizer Light erbjuder tre nivåer av elbilsladdning för att optimera ekonomin och skydda din huvudsäkring och ditt hembatteri:
 

@@ -1,5 +1,7 @@
 # Home Assistant: Smart EV Charging Integration
 
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/HA_SMART_EV_INTEGRATION.md) | Svenska
+
 Den här guiden förklarar hur du integrerar den nya prissmarta elbilsladdningen ("Smart EV Charging") från molnet till din lokala Home Assistant.
 
 ## Två Samexisterande Laddmetoder

@@ -1,6 +1,6 @@
 # 📊 Dashboard-exempel
 
-[← Tillbaka till README](../README.md)
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/DASHBOARD_EXAMPLES.md) | Svenska
 
 ## 🤖 AI-Sammanfattning
 

@@ -1,5 +1,7 @@
 # 📖 Guide: Dynamisk Exportbegränsning (Zero Export) för SolarEdge & AC-kopplade Solceller
 
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/SOLAREDGE_ZERO_EXPORT_GUIDE.md) | Svenska
+
 Denna guide beskriver hur du skyddar din anläggning mot **negativa elpriser** när du har ett AC-kopplat system, till exempel ett **Sonnen-batteri** kombinerat med en separat solcellsväxelriktare som **SolarEdge**.
 
 ---

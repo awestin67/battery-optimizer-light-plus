@@ -1,6 +1,6 @@
 # 🚿 Smart Varmvattenoptimering (VVB Boost)
 
-[← Tillbaka till README](../README.md)
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/WATER_HEATER_GUIDE.md) | Svenska
 
 När integrationen körs skapas automatiskt två entiteter för smart varmvattenstyrning:
 * `binary_sensor.optimizer_light_vvb_boost`: Slår om till `on` när optimeraren beordrar extra varmvattenuppvärmning (t.ex. vid billiga eltimmar eller vid solöverskott när hembatteriet är fulladdat).

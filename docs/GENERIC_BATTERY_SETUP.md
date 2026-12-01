@@ -1,5 +1,7 @@
 # 📖 Installationsguide: Generic Battery Optimizer Light
 
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/GENERIC_BATTERY_SETUP.md) | Svenska
+
 Denna guide är skriven för dig som ska installera och konfigurera **Battery Optimizer Light**-integrationen i Home Assistant för en batterityp/växelriktare som saknar "native" stöd (t.ex. Sungrow, Fronius, GoodWe, m.fl). Du gör detta genom att välja plattformen **"Generic / Light"** under installationen.
 
 När du väljer *Generic* agerar integrationen i **passivt läge (Read-Only)**. Den övervakar ditt batteris tillstånd och nätets energiflöde, kommunicerar med molnet (som bygger den optimala prisplanen baserad på Nordpool, solcellsprognoser och elbilsladdning) och exponerar sedan de smarta besluten tillbaka till Home Assistant i form av sensorer. 

@@ -1,5 +1,7 @@
 # Arkitektur - Home Assistant Integration
 
+[← Tillbaka till README](../README.sv.md) · 🌐 [English](en/ARCHITECTURE.md) | Svenska
+
 **Körtidsmodell och komponentinteraktioner för Battery Optimizer Light Plus.**
 Detta dokument beskriver den övergripande arkitekturen för Home Assistant-integrationen, hur hybridmodellen (Moln + Edge) fungerar, och hur modulerna interagerar.
 
