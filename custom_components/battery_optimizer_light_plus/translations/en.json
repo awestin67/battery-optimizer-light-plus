@@ -111,7 +111,8 @@
                     "water_heater_temp_sensor": "Water Heater Temperature Sensor (Optional)",
                     "device_status_entity": "Device Status (Entity)",
                     "max_discharge_entity": "Max Discharge (Entity)",
-                    "graph_history_hours": "Graph History"
+                    "graph_history_hours": "Graph History",
+                    "language": "API Language"
                 },
                 "data_description": {
                     "api_url": "Leave the default value unless you are connecting to a custom test server.",
@@ -130,7 +131,8 @@
                     "water_heater_temp_sensor": "Select a temperature sensor for your water heater. If the temperature exceeds the maximum limit (e.g. 65 °C), boost is automatically prevented.",
                     "device_status_entity": "Select the status sensor (e.g., 'sensor.inverter_device_status') to allow PeakGuard to automatically detect errors and maintenance modes.",
                     "max_discharge_entity": "Select the Number entity for Maximum Discharging Power. Leave empty for auto-discovery.",
-                    "graph_history_hours": "Select the amount of history to fetch for the graph data sensor (168 = 1 week)."
+                    "graph_history_hours": "Select the amount of history to fetch for the graph data sensor (168 = 1 week).",
+                    "language": "Controls the language for decision reasons and water heater reasons from the cloud (independent of the web/mobile app). Does not change the Home Assistant UI or the daily AI summary."
                 }
             }
         },
@@ -172,6 +174,7 @@
                     "device_status_entity": "Device Status (Entity)",
                     "max_discharge_entity": "Max Discharge (Entity)",
                     "graph_history_hours": "Graph History",
+                    "language": "API Language",
                     "ev_c1_name": "Car 1 Name",
                     "ev_c1_target_kwh": "Target kWh (Car 1)",
                     "ev_c1_depart_time": "Departure Time (Car 1)",
@@ -209,6 +212,7 @@
                     "device_status_entity": "Select the status sensor (e.g., 'sensor.inverter_device_status').",
                     "max_discharge_entity": "Select the Number entity for Maximum Discharging Power. Leave empty for auto-discovery.",
                     "graph_history_hours": "Select the amount of history to fetch for the graph data sensor.",
+                    "language": "Controls the language for decision reasons and water heater reasons from the cloud (independent of the web/mobile app). Does not change the Home Assistant UI or the daily AI summary.",
                     "ev_c1_name": "Optional name for the car in the web interface.",
                     "ev_c1_target_kwh": "Input Number for how much energy to charge (kWh).",
                     "ev_c1_depart_time": "Input Datetime (time only) when the car should be ready.",
@@ -235,6 +239,13 @@
                 "48": "48h",
                 "72": "72h",
                 "168": "1 week (168h)"
+            }
+        },
+        "language": {
+            "options": {
+                "account": "Follow account (web app)",
+                "sv": "Svenska",
+                "en": "English"
             }
         }
     },

@@ -41,6 +41,10 @@ from .const import (
     CONF_BATTERY_SENSOR_INVERT,
     CONF_BATTERY_TYPE,
     BATTERY_TYPE_HUAWEI,
+    DEFAULT_AI_SUMMARY_EN,
+    DEFAULT_AI_SUMMARY_SV,
+    LANGUAGE_EN,
+    get_display_language,
 )
 from .batteries.base import get_battery_extra_entities
 
@@ -234,7 +238,8 @@ class BatteryLightStatusSensor(BatteryOptimizerSensorBase):
         if ev_charging_paused:
             if pg_status and str(pg_status).strip().lower().startswith("paus"):
                 return pg_status
-            return "Pausad (Elbilsladdning)"
+            is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
+            return "Paused (EV Charging)" if is_en else "Pausad (Elbilsladdning)"
 
         if is_triggered:
             return "Triggered"
@@ -536,16 +541,19 @@ class BatteryLightAISummarySensor(BatteryOptimizerSensorBase):
     @property
     def state(self):
         """Returnerar en kort status pga 255-teckensgränsen i Home Assistant."""
+        is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
         if self.coordinator.data and self.coordinator.data.get("ai_summary"):
-            return "Tillgänglig"
-        return "Väntar på data"
+            return "Available" if is_en else "Tillgänglig"
+        return "Waiting for data" if is_en else "Väntar på data"
 
     @property
     def extra_state_attributes(self):
         """Själva sammanfattningen sparas som ett attribut så den inte klipps av."""
         if self.coordinator.data:
+            is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
+            default_text = DEFAULT_AI_SUMMARY_EN if is_en else DEFAULT_AI_SUMMARY_SV
             return {
-                "summary_text": self.coordinator.data.get("ai_summary", "Ingen AI-sammanfattning tillgänglig ännu.")
+                "summary_text": self.coordinator.data.get("ai_summary", default_text)
             }
         return {}
 
@@ -632,8 +640,11 @@ class BatteryLightEVScheduleSensor(BatteryOptimizerSensorBase):
     def state(self):
         schedules = getattr(self.coordinator, "ev_schedules", {})
         active_count = sum(1 for plan in schedules.values() if plan)
+        is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
         if active_count == 0:
-            return "Inga scheman"
+            return "No schedules" if is_en else "Inga scheman"
+        if is_en:
+            return "1 car scheduled" if active_count == 1 else f"{active_count} cars scheduled"
         return f"{active_count} bilar planerade"
 
     @property
@@ -666,8 +677,9 @@ class BatteryOptimizerWaterHeaterReasonSensor(BatteryOptimizerSensorBase):
     @property
     def native_value(self) -> str:
         if not self.coordinator.data:
-            return "Okänd"
-        return str(self.coordinator.data.get("water_heater_reason", "Normal"))
+            is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
+            return "Unknown" if is_en else "Okänd"
+        return str(self.coordinator.data.get("water_heater_reason") or "Normal")
 
     @property
     def state(self) -> str:

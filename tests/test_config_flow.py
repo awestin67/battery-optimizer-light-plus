@@ -730,5 +730,57 @@ def test_async_auto_discover_kostal_entities():
         assert res[CONF_DEVICE_STATUS_ENTITY] == "sensor.inverter_state"
 
 
+@pytest.mark.asyncio
+async def test_config_flow_and_options_language():
+    """Testar att API-språk (language) kan sparas och ändras i Config Flow och Options Flow."""
+    from custom_components.battery_optimizer_light_plus.const import (
+        CONF_LANGUAGE,
+        CONF_SOC_SENSOR,
+        LANGUAGE_ACCOUNT,
+        LANGUAGE_EN,
+        LANGUAGE_SV,
+    )
+
+    flow = BatteryOptimizerLightConfigFlow()
+    flow.hass = MagicMock()
+    flow.data = {CONF_BATTERY_TYPE: BATTERY_TYPE_GENERIC}
+
+    # Formuläret ska ha default 'account'
+    form = await flow.async_step_common()
+    assert form["type"] == "form"
+    schema_keys = {k.schema: k for k in form["data_schema"].schema}
+    assert CONF_LANGUAGE in schema_keys
+    assert schema_keys[CONF_LANGUAGE].default() == LANGUAGE_ACCOUNT
+
+    # Spara med 'en'
+    result = await flow.async_step_common({
+        "api_url": "https://test.app",
+        "api_key": "testkey",
+        CONF_SOC_SENSOR: "sensor.battery_soc",
+        CONF_LANGUAGE: LANGUAGE_EN,
+    })
+    assert result["type"] == "create_entry"
+    assert result["data"][CONF_LANGUAGE] == LANGUAGE_EN
+
+    # Ändra till 'sv' via Options Flow
+    options_flow = BatteryOptimizerLightOptionsFlow()
+    options_flow.config_entry = MagicMock(data={
+        CONF_BATTERY_TYPE: BATTERY_TYPE_GENERIC,
+        "api_url": "https://test.app",
+        "api_key": "testkey",
+        CONF_LANGUAGE: LANGUAGE_EN,
+    })
+    options_flow.hass = MagicMock()
+
+    await options_flow.async_step_init({
+        "api_url": "https://test.app",
+        "api_key": "testkey",
+        CONF_LANGUAGE: LANGUAGE_SV,
+    })
+    saved_data = options_flow.hass.config_entries.async_update_entry.call_args[1]["data"]
+    assert saved_data[CONF_LANGUAGE] == LANGUAGE_SV
+
+
+
 
 

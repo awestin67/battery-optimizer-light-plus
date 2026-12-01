@@ -3315,6 +3315,147 @@ async def test_adr044_two_cars_fail_closed_when_second_car_has_no_power_sensor(m
     assert guard.is_ev_manual_support_active is True
 
 
+def test_language_and_peakguard_status_helpers():
+    """Testar språkhjälpare och språkoberoende peakguard_status-matchning i const.py."""
+    from custom_components.battery_optimizer_light_plus.const import (
+        CONF_LANGUAGE,
+        get_configured_language,
+        get_display_language,
+        is_ev_pause_status,
+        is_ext_pause_status,
+        is_solar_exceeds_ev_status,
+    )
+
+    assert get_configured_language(None) is None
+    assert get_configured_language({}) is None
+    assert get_configured_language({CONF_LANGUAGE: "account"}) is None
+    assert get_configured_language({CONF_LANGUAGE: "sv"}) == "sv"
+    assert get_configured_language({CONF_LANGUAGE: "EN"}) == "en"
+
+    assert get_display_language({}) == "sv"
+    assert get_display_language({CONF_LANGUAGE: "account"}) == "sv"
+    assert get_display_language({CONF_LANGUAGE: "sv"}) == "sv"
+    assert get_display_language({CONF_LANGUAGE: "en"}) == "en"
+
+    assert is_solar_exceeds_ev_status("Pausad (Sol > Elbil)") is True
+    assert is_solar_exceeds_ev_status("Paused (Solar > EV)") is True
+    assert is_solar_exceeds_ev_status("Paused (EV Charging)") is False
+    assert is_solar_exceeds_ev_status("Active") is False
+
+    assert is_ev_pause_status("Pausad (Elbilsladdning)") is True
+    assert is_ev_pause_status("Paused (EV Charging)") is True
+    assert is_ev_pause_status("Pausad (Huslaststöd max 1.7 kW)") is True
+    assert is_ev_pause_status("Paused (House load support 1.7 kW)") is True
+    assert is_ev_pause_status("Paused (Solar > EV)") is True
+    assert is_ev_pause_status("Paused (External control)") is False
+
+    assert is_ext_pause_status("Pausad (Extern styrning)") is True
+    assert is_ext_pause_status("Paused (External control)") is True
+    assert is_ext_pause_status("Paused (EV Charging)") is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("lang_setting,expected_lang", [
+    ("account", None),
+    ("sv", "sv"),
+    ("en", "en"),
+])
+async def test_coordinator_sends_lang_param_based_on_config(
+    mock_hass_instance, mock_battery, lang_setting, expected_lang
+):
+    """Testar att /signal och /ha_graph_data skickar ?lang=sv|en vid val och utelämnar vid 'account'."""
+    from custom_components.battery_optimizer_light_plus.const import CONF_LANGUAGE
+
+    config = {**MOCK_CONFIG, CONF_LANGUAGE: lang_setting}
+    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, config)
+    coordinator.battery_api = mock_battery
+    mock_battery.get_current_soc.return_value = 50.0
+
+    mock_session = MagicMock()
+    mock_post = mock_session.post.return_value.__aenter__.return_value
+    mock_post.status = 200
+    mock_post.json = AsyncMock(return_value={"action": "IDLE", "reason": "Test"})
+
+    mock_graph_resp = MagicMock()
+    mock_graph_resp.__aenter__.return_value = mock_graph_resp
+    mock_graph_resp.status = 200
+    mock_graph_resp.json = AsyncMock(return_value={"history": [], "forecast": []})
+
+    mock_ai_resp = MagicMock()
+    mock_ai_resp.__aenter__.return_value = mock_ai_resp
+    mock_ai_resp.status = 200
+    mock_ai_resp.json = AsyncMock(return_value={"ai_summary": "No AI summary available yet."})
+
+    def get_side_effect(url, *args, **kwargs):
+        if "ha_ai_summary" in url:
+            return mock_ai_resp
+        return mock_graph_resp
+
+    mock_session.get.side_effect = get_side_effect
+
+    patch_session = "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession"
+    with patch(patch_session, return_value=mock_session):
+        await coordinator._async_update_data()
+
+    post_kwargs = mock_session.post.call_args[1]
+    get_urls = [c[0][0] for c in mock_session.get.call_args_list]
+    graph_url = next(u for u in get_urls if "ha_graph_data" in u)
+    ai_url = next(u for u in get_urls if "ha_ai_summary" in u)
+
+    if expected_lang is None:
+        assert "params" not in post_kwargs
+        assert "lang=" not in graph_url
+    else:
+        assert post_kwargs.get("params") == {"lang": expected_lang}
+        assert f"&lang={expected_lang}" in graph_url
+
+    # /ha_ai_summary ska aldrig få ?lang=
+    assert "lang=" not in ai_url
+
+
+@pytest.mark.asyncio
+async def test_peak_guard_handles_english_peakguard_status(mock_hass_instance, mock_battery):
+    """PeakGuard ska hantera engelska peakguard_status-strängar identiskt med svenska."""
+    config = {
+        **MOCK_CONFIG,
+        "ev_charging_sensor": "binary_sensor.ev_charging",
+    }
+    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, config)
+    coordinator.battery_api = mock_battery
+    mock_battery.get_current_soc.return_value = 60.0
+
+    guard = PeakGuard(mock_hass_instance, config, coordinator, mock_battery)
+    coordinator.peak_guard = guard
+
+    # 1. Aktiv EV-laddning men backend svarar "Paused (Solar > EV)" + "IDLE" -> tillåter IDLE
+    coordinator.data = {
+        "action": "IDLE",
+        "cloud_action": "IDLE",
+        "is_active": True,
+        "is_peak_shaving_active": True,
+        "peakguard_status": "Paused (Solar > EV)",
+        "peak_power_kw": 5.0,
+    }
+    states = {
+        "binary_sensor.ev_charging": MagicMock(state="on", attributes={}),
+        "sensor.husets_netto_last_virtuell": MagicMock(state="2000"),
+        "sensor.bat_power": MagicMock(state="0"),
+    }
+    mock_hass_instance.states.get.side_effect = lambda e: states.get(e)
+    await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+    mock_battery.apply_action.assert_called_once_with("IDLE")
+
+    # 2. EV-laddning avslutad men gammal "Paused (House load support 1.7 kW)" + HOLD -> släpps till IDLE
+    mock_battery.apply_action.reset_mock()
+    states["binary_sensor.ev_charging"] = MagicMock(state="off", attributes={})
+    coordinator.data["action"] = "HOLD"
+    coordinator.data["cloud_action"] = "HOLD"
+    coordinator.data["peakguard_status"] = "Paused (House load support 1.7 kW)"
+    await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+    mock_battery.apply_action.assert_called_once_with("IDLE")
+
+
+
 
 
 

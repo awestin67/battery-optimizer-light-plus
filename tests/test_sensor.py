@@ -441,3 +441,47 @@ def test_sonnen_control_mode_sensor_passive_modern_unverified():
     assert attrs["software_version"] == "1.40.5"
 
 
+def test_sensors_localized_fallbacks_english():
+    """Testar att lokala fallback- och statustexter i sensor.py följer valt språk 'en'."""
+    from custom_components.battery_optimizer_light_plus.const import CONF_LANGUAGE, DEFAULT_AI_SUMMARY_EN
+    from custom_components.battery_optimizer_light_plus.sensor import (
+        BatteryLightEVScheduleSensor,
+        BatteryLightStatusSensor,
+    )
+
+    coordinator = MagicMock()
+    coordinator.api_key = "test_en_key"
+    coordinator.config = {CONF_LANGUAGE: "en"}
+    coordinator.data = None
+    coordinator.ev_schedules = {}
+
+    # VVB Orsak fallback
+    vvb_sensor = BatteryOptimizerWaterHeaterReasonSensor(coordinator)
+    assert vvb_sensor.native_value == "Unknown"
+
+    # AI Summary fallback & state
+    ai_sensor = BatteryLightAISummarySensor(coordinator)
+    assert ai_sensor.state == "Waiting for data"
+    coordinator.data = {"action": "IDLE"}
+    assert ai_sensor.extra_state_attributes["summary_text"] == DEFAULT_AI_SUMMARY_EN
+    coordinator.data = {"ai_summary": "Today's plan looks great."}
+    assert ai_sensor.state == "Available"
+
+    # EV Schedule state (0, 1, 2 bilar)
+    ev_sensor = BatteryLightEVScheduleSensor(coordinator)
+    assert ev_sensor.state == "No schedules"
+    coordinator.ev_schedules = {"Car 1": [{"start": "01:00"}]}
+    assert ev_sensor.state == "1 car scheduled"
+    coordinator.ev_schedules = {"Car 1": [{"start": "01:00"}], "Car 2": [{"start": "02:00"}]}
+    assert ev_sensor.state == "2 cars scheduled"
+
+    # PeakGuard Status fallback vid lokal EV-paus
+    coordinator.data = {"client_mode": "ACTIVE", "is_active": True, "is_peak_shaving_active": True}
+    coordinator.peak_guard = MagicMock(
+        is_active=False, in_maintenance=False, maintenance_reason=None, ev_charging_paused=True
+    )
+    status_sensor = BatteryLightStatusSensor(coordinator)
+    assert status_sensor.state == "Paused (EV Charging)"
+
+
+

@@ -50,6 +50,9 @@ from .const import (
     CONF_EV_C2_IS_CHARGING,
     CONF_SOLAR_SENSOR,
     CONF_MIN_SOC,
+    is_ev_pause_status,
+    is_ext_pause_status,
+    is_solar_exceeds_ev_status,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -788,19 +791,16 @@ class PeakGuard:
             ev_charging_local = self._is_ev_charging_active()
             ev_state_changed = False
             pg_status_str = str(pg_status or "").strip()
-            is_solar_exceeds_ev = pg_status_str == "Pausad (Sol > Elbil)"
+            is_solar_exceeds_ev = is_solar_exceeds_ev_status(pg_status_str)
             is_stale_ev_pause = (
                 not ev_charging_local
                 and self._has_ev_charging_sensor_configured()
-                and (
-                    pg_status_str in ("Pausad (Elbilsladdning)", "Pausad (Sol > Elbil)")
-                    or pg_status_str.startswith("Pausad (Huslaststöd")
-                )
+                and is_ev_pause_status(pg_status_str)
             )
             is_stale_ext_pause = (
                 not external_pause
                 and bool(ext_entity)
-                and pg_status_str == "Pausad (Extern styrning)"
+                and is_ext_pause_status(pg_status_str)
             )
 
             if ev_charging_local:

@@ -63,6 +63,10 @@ from .const import (
     CONF_DEVICE_STATUS_ENTITY,
     CONF_MAX_DISCHARGE_ENTITY,
     CONF_GRAPH_HISTORY_HOURS,
+    CONF_LANGUAGE,
+    LANGUAGE_ACCOUNT,
+    LANGUAGE_SV,
+    LANGUAGE_EN,
     CONF_EV_C1_NAME,
     CONF_EV_C1_TARGET_KWH,
     CONF_EV_C1_DEPART_TIME,
@@ -500,6 +504,13 @@ class BatteryOptimizerLightConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         schema_dict = {
             vol.Required(CONF_API_URL, default=DEFAULT_API_URL): TextSelector(TextSelectorConfig(type="url")),
             vol.Required(CONF_API_KEY): TextSelector(),
+            vol.Optional(CONF_LANGUAGE, default=get_val(CONF_LANGUAGE, LANGUAGE_ACCOUNT)): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[LANGUAGE_ACCOUNT, LANGUAGE_SV, LANGUAGE_EN],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key="language",
+                )
+            ),
             _opt(
                 CONF_EV_CHARGING_SENSOR, get_val(CONF_EV_CHARGING_SENSOR)
             ): EntitySelector(EntitySelectorConfig()),
@@ -715,6 +726,13 @@ class BatteryOptimizerLightOptionsFlow(config_entries.OptionsFlow):
                 TextSelectorConfig(type="url")
             ),
             vol.Required(CONF_API_KEY, default=get_default(CONF_API_KEY)): TextSelector(),
+            vol.Optional(CONF_LANGUAGE, default=get_default(CONF_LANGUAGE, LANGUAGE_ACCOUNT)): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[LANGUAGE_ACCOUNT, LANGUAGE_SV, LANGUAGE_EN],
+                    mode=selector.SelectSelectorMode.DROPDOWN,
+                    translation_key="language",
+                )
+            ),
             _opt(CONF_EV_CHARGING_SENSOR, get_default(CONF_EV_CHARGING_SENSOR)): EntitySelector(
                 EntitySelectorConfig()
             ),

@@ -61,6 +61,10 @@ CONF_SOLAR_SENSOR = "solar_sensor" # Sensor för solproduktion (Valfritt)
 CONF_EXTERNAL_CONTROL_SENSOR = "external_control_sensor" # Sensor för CheckWatt/FCR (Pausar systemet)
 CONF_MIN_SOC = "min_soc" # Backup-reserv för Generic-batterier
 CONF_GRAPH_HISTORY_HOURS = "graph_history_hours"
+CONF_LANGUAGE = "language"
+LANGUAGE_ACCOUNT = "account"
+LANGUAGE_SV = "sv"
+LANGUAGE_EN = "en"
 CONF_WATER_HEATER_SWITCH = "water_heater_switch" # Switch för VVB/Plusvärme (Valfritt)
 CONF_WATER_HEATER_TEMP_SENSOR = "water_heater_temp_sensor" # Sensor för VVB-temperatur (Valfritt)
 
@@ -87,3 +91,55 @@ DEFAULT_BATTERY_STATUS_KEYWORDS = (
     "battery_care, puls_orange, calibration, firmware_update, "
     "solid_red, warning_internet, checkwatt, fcr"
 )
+
+DEFAULT_AI_SUMMARY_SV = "Ingen AI-sammanfattning tillgänglig ännu."
+DEFAULT_AI_SUMMARY_EN = "No AI summary available yet."
+
+
+def get_configured_language(config) -> str | None:
+    """Returnerar valt API-språk ('sv' eller 'en'), eller None för kontospråk ('account')."""
+    if not isinstance(config, dict):
+        return None
+    val = config.get(CONF_LANGUAGE)
+    if isinstance(val, str):
+        norm = val.strip().lower()
+        if norm in (LANGUAGE_SV, LANGUAGE_EN):
+            return norm
+    return None
+
+
+def get_display_language(config) -> str:
+    """Returnerar visningsspråk ('en' om explicit valt, annars 'sv' för bakåtkompatibilitet)."""
+    return LANGUAGE_EN if get_configured_language(config) == LANGUAGE_EN else LANGUAGE_SV
+
+
+def is_solar_exceeds_ev_status(status) -> bool:
+    """Returnerar True om peakguard_status anger paus pga att solproduktion > elbilsladdning."""
+    norm = str(status or "").strip().lower()
+    if not norm.startswith("paus"):
+        return False
+    return "sol > elbil" in norm or "solar > ev" in norm
+
+
+def is_ev_pause_status(status) -> bool:
+    """Returnerar True om peakguard_status anger EV-relaterad paus (svenska eller engelska)."""
+    norm = str(status or "").strip().lower()
+    if not norm.startswith("paus"):
+        return False
+    return (
+        "elbilsladdning" in norm
+        or "ev charging" in norm
+        or "sol > elbil" in norm
+        or "solar > ev" in norm
+        or "huslaststöd" in norm
+        or "house load support" in norm
+        or "house support" in norm
+    )
+
+
+def is_ext_pause_status(status) -> bool:
+    """Returnerar True om peakguard_status anger extern styrningspaus (svenska eller engelska)."""
+    norm = str(status or "").strip().lower()
+    if not norm.startswith("paus"):
+        return False
+    return "extern styrning" in norm or "external control" in norm

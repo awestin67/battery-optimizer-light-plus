@@ -111,7 +111,8 @@
                     "water_heater_temp_sensor": "Varmvattentemperatur Sensor (Valfritt)",
                     "device_status_entity": "Device Status (Entitet)",
                     "max_discharge_entity": "Max Urladdning (Entitet)",
-                    "graph_history_hours": "Graf-historik"
+                    "graph_history_hours": "Graf-historik",
+                    "language": "API-språk"
                 },
                 "data_description": {
                     "api_url": "Låt stå kvar på standardvärdet om du inte kör mot en egen test-server.",
@@ -130,7 +131,8 @@
                     "water_heater_temp_sensor": "Peka ut en temperatursensor för ditt varmvatten. Om temperaturen överstiger inställd maxtemperatur (t.ex. 65 °C) spärras boosten automatiskt.",
                     "device_status_entity": "Peka ut sensorn för status (t.ex. 'sensor.inverter_device_status') så känner PeakGuard automatiskt av fel och underhållslägen.",
                     "max_discharge_entity": "Peka ut Number-entiteten för Maximal Urladdningseffekt. Lämna tom för automatisk sökning.",
-                    "graph_history_hours": "Välj hur mycket historik som ska hämtas för graf-sensorn (168 = 1 vecka)."
+                    "graph_history_hours": "Välj hur mycket historik som ska hämtas för graf-sensorn (168 = 1 vecka).",
+                    "language": "Styr språket för beslutstexter och VVB-orsaker från molnet (oberoende av webbapp/mobilapp). Påverkar inte Home Assistants gränssnitt eller den dagliga AI-sammanfattningen."
                 }
             }
         },
@@ -172,6 +174,7 @@
                     "device_status_entity": "Device Status (Entitet)",
                     "max_discharge_entity": "Max Urladdning (Entitet)",
                     "graph_history_hours": "Graf-historik",
+                    "language": "API-språk",
                     "ev_c1_name": "Namn på Bil 1",
                     "ev_c1_target_kwh": "Mål kWh (Bil 1)",
                     "ev_c1_depart_time": "Avresetid (Bil 1)",
@@ -209,6 +212,7 @@
                     "device_status_entity": "Peka ut sensorn för status (t.ex. 'sensor.inverter_device_status').",
                     "max_discharge_entity": "Peka ut Number-entiteten för Maximal Urladdningseffekt. Lämna tom för automatisk sökning.",
                     "graph_history_hours": "Välj hur mycket historik som ska hämtas för graf-sensorn.",
+                    "language": "Styr språket för beslutstexter och VVB-orsaker från molnet (oberoende av webbapp/mobilapp). Påverkar inte Home Assistants gränssnitt eller den dagliga AI-sammanfattningen.",
                     "ev_c1_name": "Valfritt namn för bilen i webbgränssnittet.",
                     "ev_c1_target_kwh": "Input Number för hur mycket energi som ska laddas (kWh).",
                     "ev_c1_depart_time": "Input Datetime (endast tid) när bilen ska vara klar.",
@@ -235,6 +239,13 @@
                 "48": "48h",
                 "72": "72h",
                 "168": "1 vecka (168h)"
+            }
+        },
+        "language": {
+            "options": {
+                "account": "Följ konto (webbappen)",
+                "sv": "Svenska",
+                "en": "English"
             }
         }
     },

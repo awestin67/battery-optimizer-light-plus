@@ -148,3 +148,18 @@ def test_sonnen_connection_sensor_device_info():
 
     assert sensor.device_info["identifiers"] == {(DOMAIN, "12345")}
     assert sensor.device_info["name"] == "Battery Optimizer Light Plus"
+
+
+def test_water_heater_boost_binary_sensor_english_fallback():
+    """Testar att VVB Boost-attributets fallback-text följer valt språk 'en'."""
+    from custom_components.battery_optimizer_light_plus.const import CONF_LANGUAGE
+
+    coordinator = MagicMock()
+    coordinator.api_key = "12345"
+    coordinator.config = {CONF_LANGUAGE: "en"}
+    coordinator.data = None
+
+    sensor = BatteryOptimizerWaterHeaterBoostBinarySensor(coordinator)
+    assert sensor.is_on is False
+    assert sensor.extra_state_attributes == {"reason": "Waiting for data"}
+

@@ -23,7 +23,15 @@ from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.entity import DeviceInfo
 import homeassistant.util.dt as dt_util
 from .battery_factory import create_battery_api
-from .const import DOMAIN
+from .const import (
+    DEFAULT_AI_SUMMARY_EN,
+    DEFAULT_AI_SUMMARY_SV,
+    DOMAIN,
+    LANGUAGE_EN,
+    get_configured_language,
+    get_display_language,
+    is_solar_exceeds_ev_status,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -390,13 +398,18 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                 if water_heater_temp is not None:
                     payload["water_heater_temp"] = water_heater_temp
 
-                _LOGGER.debug(f"Light-Request: {payload}")
-
                 headers = {"X-API-Key": self.api_key}
+                lang = get_configured_language(self.config)
+                _LOGGER.debug("Light-Request (lang=%s): %s", lang or "account", payload)
+                post_kwargs = {
+                    "json": payload,
+                    "headers": headers,
+                    "timeout": aiohttp.ClientTimeout(total=30),
+                }
+                if lang:
+                    post_kwargs["params"] = {"lang": lang}
 
-                async with session.post(
-                    self.api_url, json=payload, headers=headers, timeout=aiohttp.ClientTimeout(total=30)
-                ) as response:
+                async with session.post(self.api_url, **post_kwargs) as response:
                     if response.status == 401:
                         text = await response.text()
                         raise UpdateFailed(f"Authentication failed: {text}")
@@ -465,6 +478,8 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                         history_hours = int(self.config.get("graph_history_hours", 24))
                         base_api_url = getattr(self, "base_api_url", self.config.get("api_url", "").rstrip("/"))
                         graph_url = f"{base_api_url}/ha_graph_data?history_hours={history_hours}"
+                        if lang:
+                            graph_url = f"{graph_url}&lang={lang}"
 
                         async with session.get(
                             graph_url, headers={"X-API-Key": self.api_key}, timeout=aiohttp.ClientTimeout(total=30)
@@ -514,7 +529,7 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                         hasattr(self, "peak_guard")
                         and getattr(self.peak_guard, "ev_charging_paused", False) is True
                         and action not in ("HOLD", "CHARGE")
-                        and str(data.get("peakguard_status") or "").strip() != "Pausad (Sol > Elbil)"
+                        and not is_solar_exceeds_ev_status(data.get("peakguard_status"))
                         and not has_ev_export_limit
                     )
                     if self._is_passive_mode:
@@ -563,7 +578,10 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                     now = dt_util.now()
                     should_fetch_ai = False
 
-                    default_ai_text = "Ingen AI-sammanfattning tillgänglig ännu."
+                    display_lang = get_display_language(self.config)
+                    default_ai_text = (
+                        DEFAULT_AI_SUMMARY_EN if display_lang == LANGUAGE_EN else DEFAULT_AI_SUMMARY_SV
+                    )
                     fallback_ai_text = self.data.get("ai_summary", default_ai_text) if self.data else default_ai_text
 
                     # 1. Hämta alltid vid första uppstart
@@ -593,7 +611,11 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                                     # ändrats från vår tidigare cachade version (och inte är default).
                                     # Vi sätter dessutom bara flaggan om klockan passerat 06:00 för att inte
                                     # luras av nattliga omstarter (där vi råkar hämta gårdagens text efter midnatt).
-                                    if fetched_summary != default_ai_text and fetched_summary != fallback_ai_text:
+                                    if (
+                                        fetched_summary
+                                        and fetched_summary not in (DEFAULT_AI_SUMMARY_SV, DEFAULT_AI_SUMMARY_EN)
+                                        and fetched_summary != fallback_ai_text
+                                    ):
                                         if now.hour >= 6:
                                             self._last_ai_fetch_day = now.date()
                                 else:
@@ -829,6 +851,9 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
             history_hours = int(self.config.get("graph_history_hours", 24))
             base_api_url = getattr(self, "base_api_url", self.config.get("api_url", "").rstrip("/"))
             graph_url = f"{base_api_url}/ha_graph_data?history_hours={history_hours}"
+            lang = get_configured_language(self.config)
+            if lang:
+                graph_url = f"{graph_url}&lang={lang}"
             async with session.get(
                 graph_url, headers={"X-API-Key": self.api_key}, timeout=aiohttp.ClientTimeout(total=30)
             ) as graph_response:

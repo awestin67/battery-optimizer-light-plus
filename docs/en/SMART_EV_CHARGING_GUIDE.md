@@ -67,7 +67,7 @@ If you select your EV charger's **power sensor (W or kW)** instead of a simple o
 
 For drivers with varying daily needs who want the cloud to dynamically calculate the cheapest possible charging schedule as soon as the cable is plugged in. Supports up to two cars simultaneously.
 
-![Dynamic EV Charging (V2 in Home Assistant) – Configuration Overview](../dynamisk_elbilsladdning_v2_guide.jpg)
+![Dynamic EV Charging (V2 in Home Assistant) – Configuration Overview](dynamic_ev_charging_v2_guide.svg)
 
 ### Step-by-Step Guide (1 or 2 cars)
 

@@ -20,7 +20,14 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity # type: i
 from homeassistant.helpers.event import async_track_state_change_event # type: ignore
 from homeassistant.core import callback # type: ignore
 from homeassistant.const import EntityCategory # type: ignore
-from .const import DOMAIN, CONF_BATTERY_TYPE, BATTERY_TYPE_HUAWEI, BATTERY_TYPE_SONNEN
+from .const import (
+    BATTERY_TYPE_HUAWEI,
+    BATTERY_TYPE_SONNEN,
+    CONF_BATTERY_TYPE,
+    DOMAIN,
+    LANGUAGE_EN,
+    get_display_language,
+)
 
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
@@ -73,10 +80,12 @@ class BatteryOptimizerWaterHeaterBoostBinarySensor(CoordinatorEntity, BinarySens
     @property
     def extra_state_attributes(self):
         """Skickar med förklarande orsak som attribut."""
+        is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
+        waiting_text = "Waiting for data" if is_en else "Väntar på data"
         if not self.coordinator.data:
-            return {"reason": "Väntar på data"}
+            return {"reason": waiting_text}
         return {
-            "reason": self.coordinator.data.get("water_heater_reason", "Väntar på data"),
+            "reason": self.coordinator.data.get("water_heater_reason", waiting_text),
         }
 
 class HuaweiConnectionSensor(BinarySensorEntity):
