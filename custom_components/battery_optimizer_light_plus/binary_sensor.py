@@ -49,12 +49,13 @@ class BatteryOptimizerWaterHeaterBoostBinarySensor(CoordinatorEntity, BinarySens
     """Indikerar om Varmvattenberedare / Plusvärme ska vara aktiv."""
     _attr_device_class = BinarySensorDeviceClass.RUNNING
     _attr_icon = "mdi:water-boiler"
+    _attr_has_entity_name = True
+    _attr_translation_key = "water_heater_boost"
 
     def __init__(self, coordinator, entry=None):
         super().__init__(coordinator)
         self.coordinator = coordinator
         self.entry = entry
-        self._attr_name = "Optimizer Light VVB Boost"
         api_key = getattr(coordinator, "api_key", "light_plus")
         self._attr_unique_id = f"{api_key}_water_heater_boost"
         self.entity_id = "binary_sensor.optimizer_light_vvb_boost"
@@ -127,10 +128,12 @@ class HuaweiConnectionSensor(BinarySensorEntity):
 
 class SonnenConnectionSensor(CoordinatorEntity, BinarySensorEntity):
     """Visar om integrationen har kontakt med det lokala Sonnen API:et."""
+    _attr_has_entity_name = True
+    _attr_translation_key = "sonnen_connection"
+
     def __init__(self, main_coordinator, sonnen_coord):
         super().__init__(sonnen_coord)
         self.main_coordinator = main_coordinator
-        self._attr_name = "Sonnen API Anslutning"
         self._attr_unique_id = f"{main_coordinator.api_key}_sonnen_connection"
         self._attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
         self._attr_entity_category = EntityCategory.DIAGNOSTIC

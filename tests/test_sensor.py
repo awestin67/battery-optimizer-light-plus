@@ -335,7 +335,8 @@ def test_water_heater_reason_sensor():
     assert sensor.native_value == "Solöverskott (1.4 kW) | Batteri 94%"
     assert sensor.state == "Solöverskott (1.4 kW) | Batteri 94%"
     assert sensor._attr_unique_id == "test_key_water_heater_reason"
-    assert sensor._attr_name == "Optimizer Light VVB Orsak"
+    assert sensor._attr_has_entity_name is True
+    assert sensor._attr_translation_key == "water_heater_reason"
     assert sensor._attr_entity_category == EntityCategory.DIAGNOSTIC
 
     # Test without entry

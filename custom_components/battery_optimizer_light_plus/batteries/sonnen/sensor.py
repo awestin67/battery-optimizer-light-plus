@@ -32,7 +32,7 @@ def build_sensor_entities(main_coordinator, sonnen_coord) -> list:
     return [
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "USOC", "Sonnen Batterinivå",
-            PERCENTAGE, SensorDeviceClass.BATTERY
+            PERCENTAGE, SensorDeviceClass.BATTERY, translation_key="sonnen_battery_level"
         ),
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "Pac_total_W", "Sonnen Battery In/Out",
@@ -40,11 +40,11 @@ def build_sensor_entities(main_coordinator, sonnen_coord) -> list:
         ),
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "Consumption_W", "Sonnen Husförbrukning",
-            UnitOfPower.WATT, SensorDeviceClass.POWER
+            UnitOfPower.WATT, SensorDeviceClass.POWER, translation_key="sonnen_house_consumption"
         ),
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "Production_W", "Sonnen Solproduktion",
-            UnitOfPower.WATT, SensorDeviceClass.POWER
+            UnitOfPower.WATT, SensorDeviceClass.POWER, translation_key="sonnen_solar_production"
         ),
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "GridFeedIn_W", "Sonnen Grid In/Out",
@@ -56,7 +56,8 @@ def build_sensor_entities(main_coordinator, sonnen_coord) -> list:
         ),
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "EM_USOC", "Sonnen Backup Reserv",
-            PERCENTAGE, SensorDeviceClass.BATTERY, EntityCategory.DIAGNOSTIC
+            PERCENTAGE, SensorDeviceClass.BATTERY, EntityCategory.DIAGNOSTIC,
+            translation_key="sonnen_backup_reserve"
         ),
         SonnenVirtualLoadSensor(main_coordinator, sonnen_coord),
         SonnenControlModeSensor(main_coordinator, sonnen_coord),
@@ -75,11 +76,16 @@ class SonnenInternalSensor(CoordinatorEntity, SensorEntity):
         device_class,
         entity_category=None,
         invert=False,
+        translation_key=None,
     ):
         super().__init__(sonnen_coord)
         self.main_coordinator = main_coordinator
         self._key = key
-        self._attr_name = name
+        if translation_key:
+            self._attr_has_entity_name = True
+            self._attr_translation_key = translation_key
+        else:
+            self._attr_name = name
         self._invert = invert
         self._attr_unique_id = f"{main_coordinator.api_key}_sonnen_{key}"
         self._attr_native_unit_of_measurement = unit

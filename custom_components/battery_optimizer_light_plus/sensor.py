@@ -665,11 +665,12 @@ class BatteryOptimizerWaterHeaterReasonSensor(BatteryOptimizerSensorBase):
     """Visar varför VVB körs eller pausas."""
     _attr_icon = "mdi:water-boiler-alert"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_has_entity_name = True
+    _attr_translation_key = "water_heater_reason"
 
     def __init__(self, coordinator, entry=None):
         super().__init__(coordinator)
         self.entry = entry
-        self._attr_name = "Optimizer Light VVB Orsak"
         api_key = getattr(coordinator, "api_key", "light_plus")
         self._attr_unique_id = f"{api_key}_water_heater_reason"
         self.entity_id = "sensor.optimizer_light_vvb_orsak"

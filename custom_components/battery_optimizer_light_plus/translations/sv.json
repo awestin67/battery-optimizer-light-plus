@@ -253,11 +253,31 @@
         "binary_sensor": {
             "water_heater_boost": {
                 "name": "VVB Boost"
+            },
+            "sonnen_connection": {
+                "name": "Sonnen API Anslutning"
             }
         },
         "sensor": {
             "water_heater_reason": {
                 "name": "VVB Orsak"
+            },
+            "sonnen_battery_level": {
+                "name": "Sonnen Batterinivå"
+            },
+            "sonnen_house_consumption": {
+                "name": "Sonnen Husförbrukning"
+            },
+            "sonnen_solar_production": {
+                "name": "Sonnen Solproduktion"
+            },
+            "sonnen_backup_reserve": {
+                "name": "Sonnen Backup Reserv"
+            }
+        },
+        "switch": {
+            "sonnen_manual_mode": {
+                "name": "Sonnen Manuellt Läge"
             }
         }
     }

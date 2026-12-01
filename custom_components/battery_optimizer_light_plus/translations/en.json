@@ -253,11 +253,31 @@
         "binary_sensor": {
             "water_heater_boost": {
                 "name": "Water Heater Boost"
+            },
+            "sonnen_connection": {
+                "name": "Sonnen API Connection"
             }
         },
         "sensor": {
             "water_heater_reason": {
                 "name": "Water Heater Reason"
+            },
+            "sonnen_battery_level": {
+                "name": "Sonnen Battery Level"
+            },
+            "sonnen_house_consumption": {
+                "name": "Sonnen House Consumption"
+            },
+            "sonnen_solar_production": {
+                "name": "Sonnen Solar Production"
+            },
+            "sonnen_backup_reserve": {
+                "name": "Sonnen Backup Reserve"
+            }
+        },
+        "switch": {
+            "sonnen_manual_mode": {
+                "name": "Sonnen Manual Mode"
             }
         }
     }

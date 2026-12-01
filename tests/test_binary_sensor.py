@@ -67,7 +67,8 @@ def test_water_heater_boost_binary_sensor():
     assert sensor.is_on is True
     assert sensor.extra_state_attributes == {"reason": "Solöverskott (1.4 kW) | Batteri 94%"}
     assert sensor._attr_unique_id == "12345_water_heater_boost"
-    assert sensor._attr_name == "Optimizer Light VVB Boost"
+    assert sensor._attr_has_entity_name is True
+    assert sensor._attr_translation_key == "water_heater_boost"
 
     # Test without entry and with False boost
     sensor_no_entry = BatteryOptimizerWaterHeaterBoostBinarySensor(coordinator)

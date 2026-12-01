@@ -28,10 +28,12 @@ def build_switch_entities(main_coordinator, sonnen_coord) -> list:
 
 class SonnenManualModeSwitch(CoordinatorEntity, SwitchEntity):
     """Strömbrytare för att växla Sonnen mellan Auto och Manuell."""
+    _attr_has_entity_name = True
+    _attr_translation_key = "sonnen_manual_mode"
+
     def __init__(self, main_coordinator, sonnen_coord):
         super().__init__(sonnen_coord)
         self.main_coordinator = main_coordinator
-        self._attr_name = "Sonnen Manuellt Läge"
         self._attr_unique_id = f"{main_coordinator.api_key}_sonnen_manual_mode"
         self._attr_icon = "mdi:toggle-switch"
 
