@@ -16,6 +16,7 @@
 
 import logging
 import asyncio
+import math
 import aiohttp
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -24,6 +25,7 @@ from homeassistant.helpers.entity import DeviceInfo
 import homeassistant.util.dt as dt_util
 from .battery_factory import create_battery_api
 from .const import (
+    BATTERY_TYPE_SONNEN,
     DEFAULT_AI_SUMMARY_EN,
     DEFAULT_AI_SUMMARY_SV,
     DOMAIN,
@@ -368,6 +370,26 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                         except (ValueError, TypeError):
                             pass
 
+                # --- SONNEN CELLBALANSERING (hours_since_full_charge) ---
+                # Hämtas endast för Sonnen i samband med /signal (var 5:e minut), aldrig i snabba loopen.
+                # Fail-safe: skicka aldrig 0/0.0 som fallback vid fel eller saknat värde.
+                hours_since_full_charge = None
+                if self.config.get("battery_type") == BATTERY_TYPE_SONNEN:
+                    getter = getattr(self.battery_api, "get_hours_since_full_charge", None)
+                    if callable(getter) and asyncio.iscoroutinefunction(getter):
+                        try:
+                            raw_hours = await getter()
+                            if (
+                                raw_hours is not None
+                                and not isinstance(raw_hours, bool)
+                                and isinstance(raw_hours, (int, float))
+                                and math.isfinite(raw_hours)
+                                and raw_hours >= 0.0
+                            ):
+                                hours_since_full_charge = round(float(raw_hours), 2)
+                        except Exception as err:
+                            _LOGGER.debug("Kunde inte hämta hours_since_full_charge: %s", err)
+
                 # 5. Payload (Endast det backend behöver)
                 payload = {
                     "soc": reported_soc,
@@ -397,6 +419,9 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
 
                 if water_heater_temp is not None:
                     payload["water_heater_temp"] = water_heater_temp
+
+                if hours_since_full_charge is not None:
+                    payload["hours_since_full_charge"] = hours_since_full_charge
 
                 headers = {"X-API-Key": self.api_key}
                 lang = get_configured_language(self.config)

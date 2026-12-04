@@ -64,6 +64,10 @@ class BatteryApi(ABC):
         """Hämtar solproduktion i Watt om det stöds av batteriadaptern."""
         return None
 
+    async def get_hours_since_full_charge(self) -> float | None:
+        """Hämtar antal timmar sedan senaste fulladdning/cellbalansering om det stöds."""
+        return None
+
     @abstractmethod
     async def apply_action(
         self, action: str, target_kw: float = 0.0, site_limits: dict | None = None, **kwargs

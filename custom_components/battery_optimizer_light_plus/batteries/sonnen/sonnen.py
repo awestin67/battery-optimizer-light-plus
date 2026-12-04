@@ -18,6 +18,7 @@
 """Sonnen Battery abstraction."""
 import logging
 import asyncio
+import math
 from datetime import timedelta
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .api import SonnenAPI
@@ -432,6 +433,23 @@ class SonnenBattery(BatteryApi):
             except (ValueError, TypeError):
                 pass
         return None
+
+    async def get_hours_since_full_charge(self) -> float | None:
+        """Hämtar timmar sedan senaste fulladdning via /api/v2/latestdata (endast vid /signal)."""
+        try:
+            seconds = await self._api.async_get_seconds_since_full_charge()
+            if seconds is None or isinstance(seconds, bool):
+                return None
+            seconds_f = float(seconds)
+            if not math.isfinite(seconds_f) or seconds_f < 0.0:
+                return None
+            hours = round(seconds_f / 3600.0, 2)
+            if not math.isfinite(hours) or hours < 0.0:
+                return None
+            return hours
+        except Exception as err:
+            _LOGGER.debug("Kunde inte hämta hours_since_full_charge från Sonnen: %s", err)
+            return None
 
     async def get_battery_power(self) -> float | None:
         data = self.coordinator.data

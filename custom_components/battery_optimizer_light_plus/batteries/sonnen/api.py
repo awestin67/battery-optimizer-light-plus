@@ -18,10 +18,12 @@
 """API-klient för Sonnen Batteri."""
 import asyncio
 import logging
+import math
 import time
 import aiohttp
 
 API_STATUS = "/api/v2/status"
+API_LATEST_DATA = "/api/v2/latestdata"
 API_CONFIG = "/api/v2/configurations"
 API_SITE_CONFIG = "/api/v2/site/configurations"
 API_SITE_LIMITS = "/api/v2/site/limits"
@@ -430,3 +432,42 @@ class SonnenAPI:
         except Exception as e:
             _LOGGER.debug("Kunde inte hämta aktiva site limits från Sonnen: %s", e)
         return None
+
+    async def async_get_seconds_since_full_charge(self) -> float | None:
+        """Hämtar ic_status.secondssincefullcharge från GET /api/v2/latestdata.
+
+        Returnerar ett giltigt, ändligt tal >= 0.0 eller None vid fel/saknat fält.
+        Skickar aldrig 0.0 som fallback vid fel.
+        """
+        url = f"{self._base_url}{API_LATEST_DATA}"
+        try:
+            async with self._session.get(
+                url, headers=self._headers, timeout=aiohttp.ClientTimeout(total=5)
+            ) as resp:
+                if resp.status != 200:
+                    _LOGGER.debug(
+                        "Sonnen GET %s returnerade status %s",
+                        API_LATEST_DATA,
+                        resp.status,
+                    )
+                    return None
+                data = await resp.json(content_type=None)
+                if not isinstance(data, dict):
+                    return None
+                ic_status = data.get("ic_status")
+                if not isinstance(ic_status, dict):
+                    return None
+                raw_seconds = ic_status.get("secondssincefullcharge")
+                if raw_seconds is None or isinstance(raw_seconds, bool):
+                    return None
+                seconds = float(raw_seconds)
+                if not math.isfinite(seconds) or seconds < 0.0:
+                    return None
+                return seconds
+        except Exception as e:
+            _LOGGER.debug(
+                "Kunde inte hämta secondssincefullcharge från Sonnen (%s): %s",
+                API_LATEST_DATA,
+                e,
+            )
+            return None

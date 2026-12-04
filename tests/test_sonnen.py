@@ -1411,3 +1411,257 @@ async def test_peak_guard_ev_idle_forces_hold_without_export_limit_support():
     assert battery.apply_action.call_args[0][0] == "HOLD"
 
 
+# ---------------------------------------------------------------------------
+# Tester för Sonnen cellbalansering: hours_since_full_charge (/api/v2/latestdata)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_sonnen_api_get_seconds_since_full_charge_success():
+    """Verifierar GET /api/v2/latestdata med Auth-Token och kort timeout."""
+    mock_session = MagicMock()
+    resp = MagicMock(status=200)
+    resp.json = AsyncMock(return_value={"ic_status": {"secondssincefullcharge": 5400}})
+    mock_session.get.return_value.__aenter__.return_value = resp
+
+    api = SonnenAPI("192.168.1.50", 80, "my_secret_token", mock_session)
+    seconds = await api.async_get_seconds_since_full_charge()
+
+    assert seconds == 5400.0
+    mock_session.get.assert_called_once()
+    args, kwargs = mock_session.get.call_args
+    assert args[0] == "http://192.168.1.50:80/api/v2/latestdata"
+    assert kwargs["headers"]["Auth-Token"] == "my_secret_token"
+    assert isinstance(kwargs["timeout"], aiohttp.ClientTimeout)
+    assert kwargs["timeout"].total == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "raw_payload",
+    [
+        {},
+        {"ic_status": {}},
+        {"ic_status": {"secondssincefullcharge": None}},
+        {"ic_status": {"secondssincefullcharge": -10}},
+        {"ic_status": {"secondssincefullcharge": float("nan")}},
+        {"ic_status": {"secondssincefullcharge": float("inf")}},
+        {"ic_status": {"secondssincefullcharge": float("-inf")}},
+        {"ic_status": {"secondssincefullcharge": "unavailable"}},
+        {"ic_status": {"secondssincefullcharge": True}},
+        {"ic_status": {"secondssincefullcharge": False}},
+        {"ic_status": "invalid"},
+        None,
+    ],
+)
+async def test_sonnen_api_get_seconds_since_full_charge_invalid_values_return_none(raw_payload):
+    """Fail-safe: ogiltiga, negativa, icke-ändliga eller saknade värden ska ge None (aldrig 0.0)."""
+    mock_session = MagicMock()
+    resp = MagicMock(status=200)
+    resp.json = AsyncMock(return_value=raw_payload)
+    mock_session.get.return_value.__aenter__.return_value = resp
+
+    api = SonnenAPI("192.168.1.50", 80, "token", mock_session)
+    assert await api.async_get_seconds_since_full_charge() is None
+
+
+@pytest.mark.asyncio
+async def test_sonnen_api_get_seconds_since_full_charge_errors_return_none():
+    """Fail-safe: HTTP-fel och nätverks-/timeout-fel ska returnera None och aldrig höja undantag."""
+    mock_session = MagicMock()
+    api = SonnenAPI("192.168.1.50", 80, "token", mock_session)
+
+    # HTTP 500
+    resp_err = MagicMock(status=500)
+    mock_session.get.return_value.__aenter__.return_value = resp_err
+    assert await api.async_get_seconds_since_full_charge() is None
+
+    # Nätverksfel / Timeout
+    mock_session.get.side_effect = TimeoutError("Connection timed out")
+    assert await api.async_get_seconds_since_full_charge() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "seconds,expected_hours",
+    [
+        (0, 0.0),
+        (3600, 1.0),
+        (5000, 1.39),
+        (12600, 3.5),
+        (604800, 168.0),
+    ],
+)
+async def test_sonnen_battery_hours_since_full_charge_conversion(
+    sonnen_battery, mock_sonnen_api, seconds, expected_hours
+):
+    """Verifierar omvandling sekunder -> timmar avrundat till 2 decimaler."""
+    mock_sonnen_api.async_get_seconds_since_full_charge = AsyncMock(return_value=seconds)
+    result = await sonnen_battery.get_hours_since_full_charge()
+    assert result == expected_hours
+
+
+@pytest.mark.asyncio
+async def test_sonnen_battery_hours_since_full_charge_not_called_in_fast_loop(
+    sonnen_battery, mock_sonnen_api
+):
+    """Verifierar att /api/v2/latestdata INTE anropas i den snabba lokala 10s-loopen."""
+    sonnen_battery._software_version = "1.30.0"
+    mock_sonnen_api.async_get_status = AsyncMock(return_value={"USOC": 50, "Consumption_W": 500})
+    mock_sonnen_api.async_get_seconds_since_full_charge = AsyncMock(return_value=7200)
+
+    await sonnen_battery._async_update_data()
+
+    mock_sonnen_api.async_get_seconds_since_full_charge.assert_not_called()
+
+
+def _make_signal_session_mock():
+    """Hjälpfunktion som returnerar en mockad aiohttp-session för /signal + /ha_graph_data."""
+    captured_payloads = []
+
+    def mock_post(url, *args, **kwargs):
+        if url.endswith("/signal"):
+            captured_payloads.append(kwargs.get("json"))
+        resp = MagicMock(status=200)
+        resp.json = AsyncMock(return_value={"action": "IDLE", "target_power_kw": 0.0})
+        resp.text = AsyncMock(return_value="")
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=resp)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        return cm
+
+    def mock_get(url, *args, **kwargs):
+        resp = MagicMock(status=200)
+        resp.json = AsyncMock(return_value={"history": [], "ai_summary": "OK"})
+        cm = MagicMock()
+        cm.__aenter__ = AsyncMock(return_value=resp)
+        cm.__aexit__ = AsyncMock(return_value=False)
+        return cm
+
+    session = MagicMock()
+    session.post.side_effect = mock_post
+    session.get.side_effect = mock_get
+    return session, captured_payloads
+
+
+@pytest.mark.asyncio
+async def test_coordinator_signal_includes_hours_since_full_charge_for_sonnen():
+    """Sonnen: hours_since_full_charge ska skickas med i /signal-payloaden."""
+    hass = MagicMock()
+    hass.states.get.return_value = None
+    config = {
+        "api_key": "test_key",
+        "api_url": "https://api.example.com",
+        "battery_type": BATTERY_TYPE_SONNEN,
+        "host": "192.168.1.50",
+        "port": 80,
+        "api_token": "tok",
+    }
+
+    mock_sonnen_api = MagicMock()
+    mock_sonnen_api.async_get_seconds_since_full_charge = AsyncMock(return_value=5000)
+    sonnen_battery = SonnenBattery(hass, mock_sonnen_api)
+    sonnen_battery.coordinator.data = {"USOC": 60, "Consumption_W": 1000}
+    sonnen_battery.apply_action = AsyncMock()
+
+    session, captured_payloads = _make_signal_session_mock()
+
+    with (
+        patch(
+            "custom_components.battery_optimizer_light_plus.coordinator.create_battery_api",
+            return_value=sonnen_battery,
+        ),
+        patch(
+            "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession",
+            return_value=session,
+        ),
+    ):
+        coordinator = BatteryOptimizerLightCoordinator(hass, config, version="1.0.0")
+        await coordinator._async_update_data()
+
+    assert len(captured_payloads) == 1
+    assert captured_payloads[0]["hours_since_full_charge"] == 1.39
+
+
+@pytest.mark.asyncio
+async def test_coordinator_signal_omits_hours_since_full_charge_on_sonnen_error():
+    """Fail-safe: vid fel från /api/v2/latestdata ska /signal lyckas utan hours_since_full_charge."""
+    hass = MagicMock()
+    hass.states.get.return_value = None
+    config = {
+        "api_key": "test_key",
+        "api_url": "https://api.example.com",
+        "battery_type": BATTERY_TYPE_SONNEN,
+        "host": "192.168.1.50",
+        "port": 80,
+        "api_token": "tok",
+    }
+
+    mock_sonnen_api = MagicMock()
+    mock_sonnen_api.async_get_seconds_since_full_charge = AsyncMock(side_effect=TimeoutError("timeout"))
+    sonnen_battery = SonnenBattery(hass, mock_sonnen_api)
+    sonnen_battery.coordinator.data = {"USOC": 60, "Consumption_W": 1000}
+    sonnen_battery.apply_action = AsyncMock()
+
+    session, captured_payloads = _make_signal_session_mock()
+
+    with (
+        patch(
+            "custom_components.battery_optimizer_light_plus.coordinator.create_battery_api",
+            return_value=sonnen_battery,
+        ),
+        patch(
+            "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession",
+            return_value=session,
+        ),
+    ):
+        coordinator = BatteryOptimizerLightCoordinator(hass, config, version="1.0.0")
+        await coordinator._async_update_data()
+
+    assert len(captured_payloads) == 1
+    assert "hours_since_full_charge" not in captured_payloads[0]
+
+
+@pytest.mark.asyncio
+async def test_coordinator_signal_omits_hours_since_full_charge_for_non_sonnen():
+    """Icke-Sonnen: hours_since_full_charge ska inte hämtas eller skickas i /signal-payloaden."""
+    hass = MagicMock()
+    hass.states.get.return_value = None
+    config = {
+        "api_key": "test_key",
+        "api_url": "https://api.example.com",
+        "battery_type": "huawei",
+    }
+
+    fake_battery = MagicMock()
+    fake_battery.get_current_soc = AsyncMock(return_value=55.0)
+    fake_battery.get_calculated_consumption = AsyncMock(return_value=1200.0)
+    fake_battery.get_solar_power = AsyncMock(return_value=0.0)
+    fake_battery.is_offgrid = AsyncMock(return_value=False)
+    fake_battery.get_min_soc = AsyncMock(return_value=5.0)
+    fake_battery.get_hours_since_full_charge = AsyncMock(return_value=10.0)
+    fake_battery.apply_action = AsyncMock()
+    fake_battery.software_version = None
+    fake_battery.supports_bess_export_limit = False
+
+    session, captured_payloads = _make_signal_session_mock()
+
+    with (
+        patch(
+            "custom_components.battery_optimizer_light_plus.coordinator.create_battery_api",
+            return_value=fake_battery,
+        ),
+        patch(
+            "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession",
+            return_value=session,
+        ),
+    ):
+        coordinator = BatteryOptimizerLightCoordinator(hass, config, version="1.0.0")
+        await coordinator._async_update_data()
+
+    fake_battery.get_hours_since_full_charge.assert_not_called()
+    assert len(captured_payloads) == 1
+    assert "hours_since_full_charge" not in captured_payloads[0]
+
+
+
