@@ -434,19 +434,52 @@ class SonnenBattery(BatteryApi):
                 pass
         return None
 
+    @staticmethod
+    def _seconds_to_hours(raw_seconds, *, max_hours: float | None = None) -> float | None:
+        """Omvandlar sekunder till timmar (avrundat till 2 decimaler) med strikt fail-safe."""
+        if raw_seconds is None or isinstance(raw_seconds, bool):
+            return None
+        try:
+            seconds_f = float(raw_seconds)
+        except (ValueError, TypeError):
+            return None
+        if not math.isfinite(seconds_f) or seconds_f < 0.0:
+            return None
+        hours = round(seconds_f / 3600.0, 2)
+        if not math.isfinite(hours) or hours < 0.0:
+            return None
+        if max_hours is not None and hours >= max_hours:
+            return None
+        return hours
+
+    async def get_full_charge_timers(self) -> dict[str, float | None]:
+        """Hämtar både hours_since_full_charge och hours_until_full_charge via ett /api/v2/latestdata-anrop."""
+        try:
+            if asyncio.iscoroutinefunction(getattr(self._api, "async_get_full_charge_timers", None)):
+                seconds_since, seconds_until = await self._api.async_get_full_charge_timers()
+            elif asyncio.iscoroutinefunction(
+                getattr(self._api, "async_get_seconds_since_full_charge", None)
+            ):
+                seconds_since = await self._api.async_get_seconds_since_full_charge()
+                seconds_until = None
+            else:
+                return {"hours_since_full_charge": None, "hours_until_full_charge": None}
+
+            return {
+                "hours_since_full_charge": self._seconds_to_hours(seconds_since),
+                "hours_until_full_charge": self._seconds_to_hours(
+                    seconds_until, max_hours=10000.0
+                ),
+            }
+        except Exception as err:
+            _LOGGER.debug("Kunde inte hämta full_charge_timers från Sonnen: %s", err)
+            return {"hours_since_full_charge": None, "hours_until_full_charge": None}
+
     async def get_hours_since_full_charge(self) -> float | None:
         """Hämtar timmar sedan senaste fulladdning via /api/v2/latestdata (endast vid /signal)."""
         try:
             seconds = await self._api.async_get_seconds_since_full_charge()
-            if seconds is None or isinstance(seconds, bool):
-                return None
-            seconds_f = float(seconds)
-            if not math.isfinite(seconds_f) or seconds_f < 0.0:
-                return None
-            hours = round(seconds_f / 3600.0, 2)
-            if not math.isfinite(hours) or hours < 0.0:
-                return None
-            return hours
+            return self._seconds_to_hours(seconds)
         except Exception as err:
             _LOGGER.debug("Kunde inte hämta hours_since_full_charge från Sonnen: %s", err)
             return None

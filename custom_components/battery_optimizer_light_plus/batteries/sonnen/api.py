@@ -433,11 +433,24 @@ class SonnenAPI:
             _LOGGER.debug("Kunde inte hämta aktiva site limits från Sonnen: %s", e)
         return None
 
-    async def async_get_seconds_since_full_charge(self) -> float | None:
-        """Hämtar ic_status.secondssincefullcharge från GET /api/v2/latestdata.
+    @staticmethod
+    def _parse_non_negative_seconds(raw_value) -> float | None:
+        """Tolkar sekundvärde fail-safe: endast giltiga, ändliga tal >= 0.0 tillåts."""
+        if raw_value is None or isinstance(raw_value, bool):
+            return None
+        try:
+            seconds = float(raw_value)
+        except (ValueError, TypeError):
+            return None
+        if not math.isfinite(seconds) or seconds < 0.0:
+            return None
+        return seconds
 
-        Returnerar ett giltigt, ändligt tal >= 0.0 eller None vid fel/saknat fält.
-        Skickar aldrig 0.0 som fallback vid fel.
+    async def async_get_full_charge_timers(self) -> tuple[float | None, float | None]:
+        """Hämtar (secondssincefullcharge, nextfullchargestarttime) i ett enda GET /api/v2/latestdata.
+
+        Returnerar (seconds_since, seconds_until) där varje fält är ett giltigt, ändligt tal >= 0.0
+        eller None vid fel/saknat/ogiltigt värde. Skickar aldrig 0.0 som fallback vid fel.
         """
         url = f"{self._base_url}{API_LATEST_DATA}"
         try:
@@ -450,24 +463,33 @@ class SonnenAPI:
                         API_LATEST_DATA,
                         resp.status,
                     )
-                    return None
+                    return None, None
                 data = await resp.json(content_type=None)
                 if not isinstance(data, dict):
-                    return None
+                    return None, None
                 ic_status = data.get("ic_status")
                 if not isinstance(ic_status, dict):
-                    return None
-                raw_seconds = ic_status.get("secondssincefullcharge")
-                if raw_seconds is None or isinstance(raw_seconds, bool):
-                    return None
-                seconds = float(raw_seconds)
-                if not math.isfinite(seconds) or seconds < 0.0:
-                    return None
-                return seconds
+                    return None, None
+                seconds_since = self._parse_non_negative_seconds(
+                    ic_status.get("secondssincefullcharge")
+                )
+                seconds_until = self._parse_non_negative_seconds(
+                    ic_status.get("nextfullchargestarttime")
+                )
+                return seconds_since, seconds_until
         except Exception as e:
             _LOGGER.debug(
-                "Kunde inte hämta secondssincefullcharge från Sonnen (%s): %s",
+                "Kunde inte hämta BMS-räknare för fulladdning från Sonnen (%s): %s",
                 API_LATEST_DATA,
                 e,
             )
-            return None
+            return None, None
+
+    async def async_get_seconds_since_full_charge(self) -> float | None:
+        """Hämtar ic_status.secondssincefullcharge från GET /api/v2/latestdata.
+
+        Returnerar ett giltigt, ändligt tal >= 0.0 eller None vid fel/saknat fält.
+        Skickar aldrig 0.0 som fallback vid fel.
+        """
+        seconds_since, _ = await self.async_get_full_charge_timers()
+        return seconds_since

@@ -68,6 +68,13 @@ class BatteryApi(ABC):
         """Hämtar antal timmar sedan senaste fulladdning/cellbalansering om det stöds."""
         return None
 
+    async def get_full_charge_timers(self) -> dict[str, float | None]:
+        """Hämtar BMS-räknare för fulladdning (hours_since_full_charge, hours_until_full_charge)."""
+        return {
+            "hours_since_full_charge": None,
+            "hours_until_full_charge": None,
+        }
+
     @abstractmethod
     async def apply_action(
         self, action: str, target_kw: float = 0.0, site_limits: dict | None = None, **kwargs

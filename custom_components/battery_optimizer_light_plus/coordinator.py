@@ -370,25 +370,49 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                         except (ValueError, TypeError):
                             pass
 
-                # --- SONNEN CELLBALANSERING (hours_since_full_charge) ---
+                # --- SONNEN CELLBALANSERING (hours_since_full_charge & hours_until_full_charge) ---
                 # Hämtas endast för Sonnen i samband med /signal (var 5:e minut), aldrig i snabba loopen.
                 # Fail-safe: skicka aldrig 0/0.0 som fallback vid fel eller saknat värde.
                 hours_since_full_charge = None
+                hours_until_full_charge = None
                 if self.config.get("battery_type") == BATTERY_TYPE_SONNEN:
-                    getter = getattr(self.battery_api, "get_hours_since_full_charge", None)
-                    if callable(getter) and asyncio.iscoroutinefunction(getter):
+                    raw_since = None
+                    raw_until = None
+                    timers_getter = getattr(self.battery_api, "get_full_charge_timers", None)
+                    since_getter = getattr(self.battery_api, "get_hours_since_full_charge", None)
+                    if callable(timers_getter) and asyncio.iscoroutinefunction(timers_getter):
                         try:
-                            raw_hours = await getter()
-                            if (
-                                raw_hours is not None
-                                and not isinstance(raw_hours, bool)
-                                and isinstance(raw_hours, (int, float))
-                                and math.isfinite(raw_hours)
-                                and raw_hours >= 0.0
-                            ):
-                                hours_since_full_charge = round(float(raw_hours), 2)
+                            timers = await timers_getter()
+                            if isinstance(timers, dict):
+                                raw_since = timers.get("hours_since_full_charge")
+                                raw_until = timers.get("hours_until_full_charge")
+                        except Exception as err:
+                            _LOGGER.debug("Kunde inte hämta full_charge_timers: %s", err)
+                    elif callable(since_getter) and asyncio.iscoroutinefunction(since_getter):
+                        try:
+                            raw_since = await since_getter()
                         except Exception as err:
                             _LOGGER.debug("Kunde inte hämta hours_since_full_charge: %s", err)
+
+                    if (
+                        raw_since is not None
+                        and not isinstance(raw_since, bool)
+                        and isinstance(raw_since, (int, float))
+                        and math.isfinite(raw_since)
+                        and raw_since >= 0.0
+                    ):
+                        hours_since_full_charge = round(float(raw_since), 2)
+
+                    if (
+                        raw_until is not None
+                        and not isinstance(raw_until, bool)
+                        and isinstance(raw_until, (int, float))
+                        and math.isfinite(raw_until)
+                        and raw_until >= 0.0
+                    ):
+                        rounded_until = round(float(raw_until), 2)
+                        if rounded_until < 10000.0:
+                            hours_until_full_charge = rounded_until
 
                 # 5. Payload (Endast det backend behöver)
                 payload = {
@@ -422,6 +446,9 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
 
                 if hours_since_full_charge is not None:
                     payload["hours_since_full_charge"] = hours_since_full_charge
+
+                if hours_until_full_charge is not None:
+                    payload["hours_until_full_charge"] = hours_until_full_charge
 
                 headers = {"X-API-Key": self.api_key}
                 lang = get_configured_language(self.config)
