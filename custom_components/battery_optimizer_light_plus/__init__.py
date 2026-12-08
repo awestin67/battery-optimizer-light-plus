@@ -136,20 +136,32 @@ async def async_setup_entry(hass: HomeAssistant, entry):
     virtual_load_entity = config.get(CONF_VIRTUAL_LOAD_SENSOR)
 
     if config.get(CONF_BATTERY_TYPE) == BATTERY_TYPE_SONNEN:
-        # Initiera firmware-version om metoden finns
-        if hasattr(coordinator.battery_api, "async_init_version"):
-            try:
-                await coordinator.battery_api.async_init_version()
-            except Exception as ver_err:
-                _LOGGER.warning("Kunde inte hämta Sonnen firmware-version vid setup: %s", ver_err)
+        # Starta Sonnen-specifik polling var 10:e sekund INNAN vi frågar molnet första gången.
+        # ADR-053: Om Sonnen är ej nåbar lokalt vid uppstart får det inte blockera integrationen
+        # med ConfigEntryNotReady – integrationen måste starta så att HA kan rapportera
+        # inverter_online=false till BOLP Cloud (istället för client_offline).
+        try:
+            await coordinator.battery_api.coordinator.async_config_entry_first_refresh()
+        except Exception as sonnen_err:
+            _LOGGER.warning(
+                "Sonnen ej nåbar lokalt vid uppstart (%s) – startar ändå integrationen för att "
+                "rapportera inverter_online=false till molnet.",
+                sonnen_err,
+            )
 
-        # Starta Sonne-specifik polling var 10:e sekund INNAN vi frågar molnet första gången
-        await coordinator.battery_api.coordinator.async_config_entry_first_refresh()
+        recovery_refresh_triggered = False
 
         def _sonnen_updated():
+            nonlocal recovery_refresh_triggered
             hass.async_create_task(peak_guard.update(virtual_load_entity, LIMIT_ENTITY))
+            sonnen_ok = getattr(coordinator.battery_api.coordinator, "last_update_success", None) is True
+            if not sonnen_ok:
+                recovery_refresh_triggered = False
+            elif getattr(coordinator, "inverter_online", True) is False and not recovery_refresh_triggered:
+                recovery_refresh_triggered = True
+                hass.async_create_task(coordinator.async_request_refresh())
 
-        # Låt Sonnen-uppdateringar trigga PeakGuard blixtsnabbt!
+        # Låt Sonnen-uppdateringar trigga PeakGuard blixtsnabbt (och starta 10s-pollingen)!
         coordinator.battery_api.coordinator.async_add_listener(_sonnen_updated)
 
     # Smart VVB: Hantera automatisk styrning av VVB-switch om användaren pekat ut en sådan
@@ -676,6 +688,17 @@ class PeakGuard:
                     self._maintenance_reason = None
                     self._ev_charging_paused = False
                     self.coordinator.async_update_listeners()
+                return
+
+            if (
+                getattr(self.coordinator, "inverter_online", True) is False
+                or (self.coordinator.data or {}).get("reason_code") == "inverter_offline"
+            ):
+                # ADR-053: Skicka aldrig lokala styrkommandon när växelriktaren är offline.
+                self._ev_manual_last_target_w = 0.0
+                if self.is_active:
+                    self._set_reported_state(False)
+                _LOGGER.debug("Inverter offline (reason_code=inverter_offline). Skipping local PeakGuard control.")
                 return
 
             # Om Peak Shaving är inaktiverat från backend, avbryter vi bara lastkapningen.

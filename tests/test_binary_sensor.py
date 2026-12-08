@@ -138,9 +138,11 @@ def test_sonnen_connection_sensor():
     sensor = SonnenConnectionSensor(main_coordinator, sonnen_coord)
 
     sonnen_coord.last_update_success = True
+    assert sensor.available is True
     assert sensor.is_on is True
 
     sonnen_coord.last_update_success = False
+    assert sensor.available is True
     assert sensor.is_on is False
 
 def test_sonnen_connection_sensor_device_info():

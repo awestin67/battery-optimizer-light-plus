@@ -68,7 +68,7 @@ except ImportError:
 # Korrekt sökväg baserat på ditt domännamn
 BASE_DIR = Path(__file__).resolve().parent
 MANIFEST_PATH = BASE_DIR / "custom_components" / "battery_optimizer_light_plus" / "manifest.json"
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-4-hydrogen")
 
 IGNORED_DIRS = {
     ".venv", "venv", "env", "__pycache__", ".git", ".pytest_cache",

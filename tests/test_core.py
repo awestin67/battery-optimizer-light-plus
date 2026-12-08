@@ -74,32 +74,66 @@ def mock_battery():
 @pytest.mark.asyncio
 async def test_coordinator_handles_unavailable_soc(mock_hass_instance, mock_battery):
     """
-    Krav: Om SoC är otillgänglig ska koordinatorn kasta ett fel och göra retries,
-    och till slut släppa till IDLE och kasta UpdateFailed, för att inte
-    förstöra molnets historik med falska nollor.
+    Krav (ADR-053): Om SoC är otillgänglig ska koordinatorn fortsätta anropa POST /signal
+    med inverter_online=false och kort inverter_error, utelämna soc/effektfält, inte krascha
+    på site_limits=null och inte skriva några styrkommandon till växelriktaren.
     """
-    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, MOCK_CONFIG)
+    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, MOCK_CONFIG, version="1.2.3")
     coordinator.battery_api = mock_battery
 
-    # Mocka get_current_soc att returnera None
+    # Mocka get_current_soc att returnera None och HA-sensorn som unavailable
     mock_battery.get_current_soc.return_value = None
+    unavail_state = MagicMock()
+    unavail_state.state = "unavailable"
+    mock_hass_instance.states.get.return_value = unavail_state
 
     patch_session = "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession"
-    patch_sleep = "custom_components.battery_optimizer_light_plus.coordinator.asyncio.sleep"
-    with patch(patch_session) as mock_get_session, patch(patch_sleep) as mock_sleep:
+    with patch(patch_session) as mock_get_session:
         mock_session = MagicMock()
         mock_get_session.return_value = mock_session
 
-        with pytest.raises(UpdateFailed) as excinfo:
-            await coordinator._async_update_data()
+        mock_post = mock_session.post.return_value.__aenter__.return_value
+        mock_post.status = 200
+        mock_post.json = AsyncMock(
+            return_value={
+                "action": "IDLE",
+                "target_power_kw": 0.0,
+                "reason": "Växelriktaren ej nåbar lokalt",
+                "reason_code": "inverter_offline",
+                "reason_params": {},
+                "site_limits": None,
+                "sonnen_site_limits": None,
+                "client_mode": "ACTIVE",
+            }
+        )
+        mock_get = mock_session.get.return_value.__aenter__.return_value
+        mock_get.status = 200
+        mock_get.json = AsyncMock(return_value={"history": [], "forecast": []})
 
-        # Ska ha försökt vänta 2 gånger (5s)
-        assert mock_sleep.call_count == 2
-        # Ska ha satt batteriet i IDLE
-        mock_battery.apply_action.assert_called_with("IDLE")
-        # Ska inte ha postat något till molnet
-        mock_session.post.assert_not_called()
-        assert "SoC" in str(excinfo.value)
+        data = await coordinator._async_update_data()
+
+        # Ska ha postat till /signal med inverter_online=False och utan telemetrifält
+        mock_session.post.assert_called_once()
+        payload = mock_session.post.call_args.kwargs["json"]
+        assert payload["inverter_online"] is False
+        assert isinstance(payload["inverter_error"], str)
+        assert 0 < len(payload["inverter_error"]) <= 200
+        assert "\n" not in payload["inverter_error"]
+        assert payload["ha_version"] == "1.2.3"
+        for forbidden_key in (
+            "soc",
+            "current_consumption_kw",
+            "current_solar_kw",
+            "hours_since_full_charge",
+            "hours_until_full_charge",
+        ):
+            assert forbidden_key not in payload
+
+        # Ska inte ha försökt skriva styrkommandon till växelriktaren
+        mock_battery.apply_action.assert_not_called()
+        assert coordinator.inverter_online is False
+        assert data["reason_code"] == "inverter_offline"
+        assert data["reason"] == "Växelriktaren ej nåbar lokalt"
 
 @pytest.mark.asyncio
 async def test_peak_guard_triggers_discharge(mock_hass_instance, mock_battery):

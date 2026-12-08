@@ -145,6 +145,17 @@ class BatteryLightReasonSensor(BatteryOptimizerSensorBase):
 
     @property
     def state(self):
+        data = self.coordinator.data or {}
+        if (
+            data.get("reason_code") == "inverter_offline"
+            or getattr(self.coordinator, "inverter_online", True) is False
+        ):
+            reason = data.get("reason")
+            if reason:
+                return reason
+            is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
+            return "Inverter unreachable locally" if is_en else "Växelriktaren ej nåbar lokalt"
+
         # 1. Kolla först om den lokala effektvakten jobbar
         # (Detta skriver över molnets status, vilket är korrekt eftersom lokalt skydd har prio)
         if hasattr(self.coordinator, "peak_guard"):
@@ -153,7 +164,21 @@ class BatteryLightReasonSensor(BatteryOptimizerSensorBase):
                 return "Local Peak Guard Triggered"
 
         # 2. Annars visa vad molnet säger (t.ex. "Charging due to cheap price")
-        return (self.coordinator.data or {}).get("reason", "Unknown")
+        return data.get("reason", "Unknown")
+
+    @property
+    def extra_state_attributes(self):
+        data = self.coordinator.data or {}
+        attrs = {}
+        if "reason_code" in data:
+            attrs["reason_code"] = data.get("reason_code")
+        inverter_online = getattr(self.coordinator, "inverter_online", None)
+        if isinstance(inverter_online, bool):
+            attrs["inverter_online"] = inverter_online
+        inverter_error = getattr(self.coordinator, "inverter_error", None)
+        if isinstance(inverter_error, str) and inverter_error:
+            attrs["inverter_error"] = inverter_error
+        return attrs
 
 class BatteryLightBufferSensor(BatteryOptimizerSensorBase):
     def __init__(self, coordinator):
@@ -208,6 +233,16 @@ class BatteryLightStatusSensor(BatteryOptimizerSensorBase):
         client_mode = data.get("client_mode", "ACTIVE")
         if client_mode == "PASSIVE":
             return "Passive (Read-Only)"
+
+        if (
+            data.get("reason_code") == "inverter_offline"
+            or getattr(self.coordinator, "inverter_online", True) is False
+        ):
+            reason = data.get("reason")
+            if reason:
+                return reason
+            is_en = get_display_language(getattr(self.coordinator, "config", None)) == LANGUAGE_EN
+            return "Inverter unreachable locally" if is_en else "Växelriktaren ej nåbar lokalt"
 
         def _parse_bool(val, default=False):
             if val is None:
@@ -272,6 +307,12 @@ class BatteryLightStatusSensor(BatteryOptimizerSensorBase):
         status = self.state
         if status == "Passive (Read-Only)":
             return "mdi:eye-outline"
+        data = self.coordinator.data or {}
+        if (
+            data.get("reason_code") == "inverter_offline"
+            or getattr(self.coordinator, "inverter_online", True) is False
+        ):
+            return "mdi:lan-disconnect"
         if status == "Disabled" or status == "Off":
             return "mdi:shield-off"
         if "Paused" in status or "Pausad" in status:
@@ -285,6 +326,14 @@ class BatteryLightStatusSensor(BatteryOptimizerSensorBase):
     @property
     def extra_state_attributes(self):
         data = self.coordinator.data or {}
+        raw_online = getattr(self.coordinator, "inverter_online", None)
+        inverter_online = (
+            raw_online
+            if isinstance(raw_online, bool)
+            else data.get("reason_code") != "inverter_offline"
+        )
+        raw_err = getattr(self.coordinator, "inverter_error", None)
+        inverter_error = raw_err if isinstance(raw_err, str) and raw_err else None
         return {
             "client_mode": data.get("client_mode", "ACTIVE"),
             "peakguard_status": data.get("peakguard_status"),
@@ -292,6 +341,10 @@ class BatteryLightStatusSensor(BatteryOptimizerSensorBase):
             "min_soc_buffer": data.get("min_soc_buffer"),
             "next_action": data.get("next_action"),
             "next_action_time": data.get("next_action_time"),
+            "reason": data.get("reason"),
+            "reason_code": data.get("reason_code"),
+            "inverter_online": inverter_online,
+            "inverter_error": inverter_error,
         }
 
 class BatteryLightVirtualLoadSensor(SensorEntity):

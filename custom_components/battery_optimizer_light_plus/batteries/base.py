@@ -51,6 +51,14 @@ class BatteryApi(ABC):
         """Notifierar batteriadaptern när integrationen växlar mellan ACTIVE och PASSIVE mode."""
         return None
 
+    def get_inverter_health(self) -> tuple[bool, str | None]:
+        """Returnerar (is_online, error_message) för lokal växelriktarkommunikation (ADR-053).
+
+        Adaptrar med direkt lokal kommunikation (t.ex. Sonnen) kan överlagra denna
+        metod för att rapportera anslutningsfel eller inaktuell/cachad telemetri.
+        """
+        return True, None
+
     @abstractmethod
     async def get_current_soc(self) -> float | None:
         """Hämtar aktuell SoC (State of Charge)."""

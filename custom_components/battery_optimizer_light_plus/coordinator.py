@@ -17,6 +17,7 @@
 import logging
 import asyncio
 import math
+from datetime import datetime
 import aiohttp
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -36,6 +37,30 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+INVERTER_ERROR_MAX_LEN = 200
+TELEMETRY_STALE_TIMEOUT_SECONDS = 900  # 15 minuter (ADR-053)
+
+
+def _sanitize_inverter_error(error: str | None) -> str | None:
+    """Normaliserar inverter_error till enkelradstext på max 200 tecken (ADR-053)."""
+    if not error:
+        return None
+    cleaned = " ".join(str(error).split())
+    if not cleaned:
+        return None
+    if len(cleaned) > INVERTER_ERROR_MAX_LEN:
+        return cleaned[: INVERTER_ERROR_MAX_LEN - 3] + "..."
+    return cleaned
+
+
+def _as_utc_datetime(val) -> datetime | None:
+    """Returnerar en UTC-medveten datetime om val är en datetime, annars None."""
+    if not isinstance(val, datetime):
+        return None
+    if val.tzinfo is None:
+        return dt_util.as_utc(val)
+    return val
 
 
 def _match_schedule_key(schedules_dict: dict, target_name: str):
@@ -77,6 +102,10 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
         self.unsub_timer = None
         self.current_load_w = None
         self._is_passive_mode = False
+        self.inverter_online = True
+        self.inverter_error = None
+        self._last_telemetry_signature = None
+        self._last_telemetry_change_ts = None
         self._ev_lock = asyncio.Lock()
         self.ev_schedules = {}
         self.ev_preliminary_cars = set()
@@ -120,335 +149,555 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
             second=30
         )
 
+    def _format_local_exception(self, err: Exception) -> str:
+        """Skapar ett kort beskrivande felmeddelande för lokala växelriktarfel."""
+        battery_type = str(self.config.get("battery_type") or "Inverter").strip()
+        label = battery_type.capitalize() if battery_type and battery_type != "unknown" else "Inverter"
+
+        host = self.config.get("host")
+        port = self.config.get("port")
+        api_obj = getattr(self.battery_api, "_api", None)
+        if not host and api_obj is not None:
+            raw_host = getattr(api_obj, "_host", None)
+            if isinstance(raw_host, str) and raw_host.strip():
+                host = raw_host.strip()
+        if port is None and api_obj is not None:
+            raw_port = getattr(api_obj, "_port", None)
+            if isinstance(raw_port, (int, str)) and str(raw_port).strip():
+                port = raw_port
+
+        err_type = type(err).__name__
+        err_detail = " ".join(str(err).split())
+        err_part = f"{err_type}: {err_detail}" if err_detail and err_detail != err_type else err_type
+
+        if isinstance(host, str) and host.strip():
+            target = f"{host.strip()}:{port}" if port is not None and str(port).strip() else host.strip()
+            raw_msg = f"{label} unreachable at {target} ({err_part})"
+        else:
+            raw_msg = f"{label} unreachable locally ({err_part})"
+        return _sanitize_inverter_error(raw_msg) or f"{label} unreachable locally"
+
+    def _build_offline_payload(
+        self, error_msg: str | None, *, preserve_frozen_tracker: bool = False
+    ) -> dict:
+        """Bygger ADR-053 offline-payload utan SoC/effektfält och uppdaterar lokal status."""
+        sanitized = _sanitize_inverter_error(error_msg) or "Inverter unreachable locally"
+        self.inverter_online = False
+        self.inverter_error = sanitized
+        self.current_load_w = None
+        self._last_valid_soc = None
+        if not preserve_frozen_tracker:
+            self._last_telemetry_signature = None
+            self._last_telemetry_change_ts = None
+
+        _LOGGER.warning(
+            "Växelriktare/sensor ej nåbar lokalt (%s) – skickar inverter_online=false till molnet.",
+            sanitized,
+        )
+        return {
+            "inverter_online": False,
+            "inverter_error": sanitized,
+            "ha_version": self.version,
+        }
+
+    def _has_fresh_consumption_sensor_update(self, now_utc: datetime) -> bool:
+        """Returnerar True om en konfigurerad förbrukningssensor uppdaterats inom 15 min."""
+        for key in ("virtual_load_sensor", "grid_sensor", "battery_power_sensor"):
+            ent_id = self.config.get(key)
+            if not ent_id:
+                continue
+            st = self.hass.states.get(ent_id)
+            if not st or st.state in ("unknown", "unavailable"):
+                continue
+            ts = _as_utc_datetime(getattr(st, "last_reported", None)) or _as_utc_datetime(
+                getattr(st, "last_updated", None)
+            )
+            if ts is not None and (now_utc - ts).total_seconds() <= TELEMETRY_STALE_TIMEOUT_SECONDS:
+                return True
+        return False
+
+    async def _async_collect_telemetry(self):
+        """Samlar och validerar lokal telemetri inför POST /signal (ADR-053).
+
+        Returnerar (inverter_online, payload, raw_soc, hardware_min_soc, is_in_maintenance).
+        Lokala fel kastas aldrig vidare – istället returneras en offline-payload så att
+        POST /signal fortfarande skickas med inverter_online=false.
+        """
+        # 0. Kontrollera adapterns egna lokala hälsostatus (t.ex. Sonnen lokal API-polling)
+        health_fn = getattr(self.battery_api, "get_inverter_health", None)
+        if callable(health_fn):
+            try:
+                health_res = health_fn()
+                if isinstance(health_res, tuple) and len(health_res) == 2 and isinstance(health_res[0], bool):
+                    is_healthy, health_err = health_res
+                    if not is_healthy:
+                        return (
+                            False,
+                            self._build_offline_payload(health_err or "Inverter unreachable locally"),
+                            None,
+                            0.0,
+                            False,
+                        )
+            except Exception as health_exc:
+                return (
+                    False,
+                    self._build_offline_payload(self._format_local_exception(health_exc)),
+                    None,
+                    0.0,
+                    False,
+                )
+
+        has_fresh_local_poll = getattr(self.battery_api, "has_fresh_local_poll", False) is True
+        now_utc = _as_utc_datetime(dt_util.utcnow())
+
+        soc_entity = self.config.get("soc_sensor")
+        soc_state = self.hass.states.get(soc_entity) if soc_entity else None
+        soc_last_reported = _as_utc_datetime(getattr(soc_state, "last_reported", None)) if soc_state else None
+        soc_last_updated = _as_utc_datetime(getattr(soc_state, "last_updated", None)) if soc_state else None
+
+        has_fresh_soc_report = False
+        if not has_fresh_local_poll and soc_state is not None and soc_last_reported is not None and now_utc is not None:
+            if (now_utc - soc_last_reported).total_seconds() > TELEMETRY_STALE_TIMEOUT_SECONDS:
+                return (
+                    False,
+                    self._build_offline_payload(
+                        f"SoC sensor {soc_entity} stale (>15 min since last report)"
+                    ),
+                    None,
+                    0.0,
+                    False,
+                )
+            has_fresh_soc_report = True
+
+        # 1. Hämta SOC
+        try:
+            soc = await self.battery_api.get_current_soc()
+        except Exception as err:
+            return False, self._build_offline_payload(self._format_local_exception(err)), None, 0.0, False
+
+        try:
+            hardware_min_soc = float(self.config.get("min_soc", 0.0))
+        except (ValueError, TypeError):
+            hardware_min_soc = 0.0
+
+        # Hämta reservkapacitet om batteriet stöder det (tex Sonnen EM_USOC)
+        if hasattr(self.battery_api, "get_min_soc"):
+            try:
+                min_val = await self.battery_api.get_min_soc()
+                if min_val is not None:
+                    hardware_min_soc = min_val
+            except Exception as err:
+                return False, self._build_offline_payload(self._format_local_exception(err)), None, 0.0, False
+
+        if (
+            hardware_min_soc == 0.0
+            and hasattr(self.battery_api, "coordinator")
+            and getattr(self.battery_api.coordinator, "last_update_success", True) is not False
+        ):
+            coord_data = getattr(self.battery_api.coordinator, "data", None)
+            if isinstance(coord_data, dict):
+                em_usoc = coord_data.get("EM_USOC")
+                if em_usoc is not None:
+                    try:
+                        hardware_min_soc = float(em_usoc)
+                    except (ValueError, TypeError):
+                        pass
+
+        if soc is None:
+            if soc_entity:
+                raw_state = getattr(soc_state, "state", None) if soc_state is not None else None
+                if raw_state in ("unavailable", "unknown"):
+                    err_msg = f"SoC sensor {soc_entity} is {raw_state}"
+                elif soc_state is None:
+                    err_msg = f"SoC sensor {soc_entity} unavailable"
+                else:
+                    err_msg = f"SoC sensor {soc_entity} invalid value"
+            elif self.config.get("battery_type") == BATTERY_TYPE_SONNEN and self.config.get("host"):
+                port = self.config.get("port", 80)
+                err_msg = f"Sonnen unreachable at {self.config['host']}:{port} (SoC unavailable)"
+            else:
+                err_msg = "Battery SoC unavailable"
+            return False, self._build_offline_payload(err_msg), None, 0.0, False
+
+        try:
+            soc = float(soc)
+        except (ValueError, TypeError):
+            return False, self._build_offline_payload(f"Invalid SoC value: {soc}"), None, 0.0, False
+
+        if not math.isfinite(soc) or soc < 0.0 or soc > 100.0:
+            return False, self._build_offline_payload(f"SoC out of range: {soc}"), None, 0.0, False
+
+        # Skala SoC så att molnet ser det tillgängliga fönstret (t.ex. 5-100%) som 0-100%.
+        # Detta döljer hårdvarureserven helt för molnet.
+        reported_soc = 0.0
+        if hardware_min_soc < 100.0:
+            reported_soc = max(0.0, min(100.0, (soc - hardware_min_soc) / (100.0 - hardware_min_soc) * 100.0))
+        reported_soc = round(reported_soc, 1)
+
+        # --- SENSOR GLITCH FILTER ---
+        # Förhindrar orimliga spikar (t.ex. när Sonnen går ner i sleep mode på 0% och rapporterar 100%)
+        if hasattr(self, "_last_valid_soc") and self._last_valid_soc is not None:
+            if reported_soc - self._last_valid_soc > 30.0:
+                _LOGGER.warning(
+                    f"Ignorerar orimligt SoC-hopp från {self._last_valid_soc}% till {reported_soc}%. "
+                    "Förmodligen ett sensor-glitch från batteriet."
+                )
+                reported_soc = self._last_valid_soc
+        self._last_valid_soc = reported_soc
+
+        is_in_maintenance = False
+        if (
+            hasattr(self, "peak_guard")
+            and self.peak_guard
+            and not getattr(self, "_is_passive_mode", False)
+        ):
+            is_in_maintenance = self.peak_guard.in_maintenance
+
+        # --- EV CHARGING SENSOR ---
+        is_ev_charging = False
+        ev_power_kw_total = 0.0
+        has_ev_power_sensor = False
+        has_unmeasured_ev_charging = False
+
+        from .const import CONF_EV_C1_IS_CHARGING, CONF_EV_C2_IS_CHARGING
+        ev_sensors = list(
+            dict.fromkeys(
+                s
+                for s in (
+                    self.config.get("ev_charging_sensor"),
+                    self.config.get(CONF_EV_C1_IS_CHARGING),
+                    self.config.get(CONF_EV_C2_IS_CHARGING),
+                )
+                if s
+            )
+        )
+
+        for entity_id in ev_sensors:
+            ev_state = self.hass.states.get(entity_id)
+            if ev_state and ev_state.state not in ["unknown", "unavailable"]:
+                val = ev_state.state.lower()
+                sensor_is_charging = False
+                # Hantera Binary Sensor, specifik status eller numeriskt effektvärde (>0W)
+                if val in ["on", "true", "charging", "boosting", "1", "på", "charge", "sant"]:
+                    sensor_is_charging = True
+                else:
+                    try:
+                        if float(val) > 0:
+                            sensor_is_charging = True
+                    except ValueError:
+                        pass
+                if sensor_is_charging:
+                    is_ev_charging = True
+
+                sensor_has_power = False
+                try:
+                    attrs = getattr(ev_state, "attributes", None)
+                    unit = attrs.get("unit_of_measurement") if isinstance(attrs, dict) else None
+                    if isinstance(unit, str) and unit.strip().lower() in ("w", "watt", "kw", "kilowatt"):
+                        p_val = max(0.0, float(ev_state.state))
+                        if unit.strip().lower() in ("w", "watt"):
+                            p_val /= 1000.0
+                        ev_power_kw_total += p_val
+                        has_ev_power_sensor = True
+                        sensor_has_power = True
+                except (ValueError, TypeError):
+                    pass
+
+                if sensor_is_charging and not sensor_has_power:
+                    has_unmeasured_ev_charging = True
+
+        current_consumption_kw = 0.0
+        current_load_w = None
+
+        # --- PRIO 1: Beräkning av formeln (Högsta prio via intern batterilogik) ---
+        # Huawei räknar t.ex. ut Grid + Inverter Active Power här för att inkludera solproduktion
+        if hasattr(self.battery_api, "get_calculated_consumption"):
+            try:
+                current_load_w = await self.battery_api.get_calculated_consumption()
+            except Exception as err:
+                _LOGGER.debug("Kunde inte läsa get_calculated_consumption: %s", err)
+
+        # Inbyggd genväg för Sonnen (Sonnen Husförbrukning / Consumption_W)
+        if (
+            current_load_w is None
+            and hasattr(self.battery_api, "coordinator")
+            and getattr(self.battery_api.coordinator, "last_update_success", True) is not False
+        ):
+            data = getattr(self.battery_api.coordinator, "data", None)
+            if isinstance(data, dict) and "Consumption_W" in data:
+                try:
+                    current_load_w = float(data["Consumption_W"])
+                except (ValueError, TypeError):
+                    pass
+
+        # --- PRIO 2: Användarens konfigurerade virtuella last-sensor ---
+        if current_load_w is None:
+            virtual_load_id = self.config.get("virtual_load_sensor")
+            if virtual_load_id:
+                state = self.hass.states.get(virtual_load_id)
+                if state and state.state not in ["unknown", "unavailable"]:
+                    try:
+                        val = float(state.state)
+                        unit = state.attributes.get("unit_of_measurement")
+                        if unit and unit.lower() in ["kw", "kilowatt"]:
+                            val *= 1000.0
+                        current_load_w = val
+                    except ValueError:
+                        pass
+
+        # --- PRIO 3: Beräkning via generiska HA-sensorer (Grid + Batteri) ---
+        # Används om ingen annan metod finns. Observera att detta missar solproduktion.
+        if current_load_w is None:
+            grid_id = self.config.get("grid_sensor")
+            bat_id = self.config.get("battery_power_sensor")
+
+            if grid_id or bat_id:
+                g_val = None
+                b_val = None
+
+                if grid_id:
+                    grid_state = self.hass.states.get(grid_id)
+                    if grid_state and grid_state.state not in ["unknown", "unavailable"]:
+                        try:
+                            g_val = float(grid_state.state)
+                            unit = grid_state.attributes.get("unit_of_measurement")
+                            if unit and unit.lower() in ["kw", "kilowatt"]:
+                                g_val *= 1000.0
+                            if self.config.get("grid_sensor_invert", False):
+                                g_val = -g_val
+                        except ValueError:
+                            pass
+
+                if bat_id:
+                    bat_state = self.hass.states.get(bat_id)
+                    if bat_state and bat_state.state not in ["unknown", "unavailable"]:
+                        try:
+                            b_val = float(bat_state.state)
+                            unit = bat_state.attributes.get("unit_of_measurement")
+                            if unit and unit.lower() in ["kw", "kilowatt"]:
+                                b_val *= 1000.0
+                            if self.config.get("battery_sensor_invert", False):
+                                b_val = -b_val
+                        except ValueError:
+                            pass
+
+                if g_val is not None or b_val is not None:
+                    current_load_w = (g_val or 0.0) + (b_val or 0.0)
+
+        # --- PRIO 4: Fallback till API-specifika sensorer (t.ex. Huawei EMMA/SDongle) ---
+        if current_load_w is None and hasattr(self.battery_api, "get_house_consumption"):
+            try:
+                current_load_w = await self.battery_api.get_house_consumption()
+            except Exception as err:
+                _LOGGER.debug("Kunde inte läsa get_house_consumption: %s", err)
+
+        if current_load_w is not None:
+            # Ett hus kan inte ha negativ förbrukning. Negativa värden beror oftast på
+            # mätfel eller fördröjningar mellan sensorernas uppdateringar.
+            if current_load_w < 0:
+                current_load_w = 0.0
+            current_consumption_kw = round(current_load_w / 1000.0, 3)
+        else:
+            _LOGGER.debug(
+                "Husförbrukning kunde inte beräknas (sensorer under uppstart?). "
+                "Skickar 0.0 kW till molnet."
+            )
+
+        # --- DETEKTERING AV FRYST/INAKTUELL TELEMETRI (> 15 MIN, ADR-053) ---
+        if now_utc is not None:
+            telemetry_sig = (reported_soc, current_consumption_kw)
+            if has_fresh_local_poll or has_fresh_soc_report:
+                self._last_telemetry_signature = telemetry_sig
+                self._last_telemetry_change_ts = now_utc
+            else:
+                if (
+                    soc_state is not None
+                    and soc_last_updated is not None
+                    and (now_utc - soc_last_updated).total_seconds() > TELEMETRY_STALE_TIMEOUT_SECONDS
+                    and not self._has_fresh_consumption_sensor_update(now_utc)
+                ):
+                    return (
+                        False,
+                        self._build_offline_payload(
+                            f"SoC sensor {soc_entity} stale (>15 min without update)",
+                            preserve_frozen_tracker=True,
+                        ),
+                        None,
+                        0.0,
+                        False,
+                    )
+
+                if current_load_w is not None:
+                    if (
+                        self._last_telemetry_signature == telemetry_sig
+                        and self._last_telemetry_change_ts is not None
+                    ):
+                        if (now_utc - self._last_telemetry_change_ts).total_seconds() > TELEMETRY_STALE_TIMEOUT_SECONDS:
+                            return (
+                                False,
+                                self._build_offline_payload(
+                                    "Inverter telemetry frozen (unchanged for >15 min)",
+                                    preserve_frozen_tracker=True,
+                                ),
+                                None,
+                                0.0,
+                                False,
+                            )
+                    else:
+                        self._last_telemetry_signature = telemetry_sig
+                        self._last_telemetry_change_ts = now_utc
+
+        # --- SOLPRODUKTION ---
+        current_solar_kw = None
+        current_solar_w = None
+
+        if hasattr(self.battery_api, "get_solar_power"):
+            try:
+                current_solar_w = await self.battery_api.get_solar_power()
+            except Exception as err:
+                _LOGGER.debug("Kunde inte läsa get_solar_power: %s", err)
+
+        if current_solar_w is None:
+            solar_id = self.config.get("solar_sensor")
+            if solar_id:
+                solar_state = self.hass.states.get(solar_id)
+                if solar_state and solar_state.state not in ["unknown", "unavailable"]:
+                    try:
+                        val = float(solar_state.state)
+                        unit = solar_state.attributes.get("unit_of_measurement")
+                        if unit and unit.lower() in ["kw", "kilowatt"]:
+                            val *= 1000.0
+                        current_solar_w = val
+                    except ValueError:
+                        pass
+
+        if current_solar_w is not None:
+            if current_solar_w < 0:
+                current_solar_w = 0.0
+            current_solar_kw = round(current_solar_w / 1000.0, 3)
+
+        self.current_load_w = current_load_w
+        self.inverter_online = True
+        self.inverter_error = None
+
+        # --- OFFGRID STATUS ---
+        is_offgrid = False
+
+        # 1. Check if battery API implements is_offgrid natively
+        if hasattr(self.battery_api, "is_offgrid"):
+            if asyncio.iscoroutinefunction(self.battery_api.is_offgrid):
+                is_offgrid = await self.battery_api.is_offgrid()
+            else:
+                is_offgrid = self.battery_api.is_offgrid()
+
+        # --- VARMVATTEN TEMPERATUR ---
+        water_heater_temp_id = self.config.get("water_heater_temp_sensor")
+        water_heater_temp = None
+        if water_heater_temp_id:
+            vh_temp_state = self.hass.states.get(water_heater_temp_id)
+            if vh_temp_state and vh_temp_state.state not in ["unknown", "unavailable"]:
+                try:
+                    water_heater_temp = round(float(vh_temp_state.state), 1)
+                except (ValueError, TypeError):
+                    pass
+
+        # --- SONNEN CELLBALANSERING (hours_since_full_charge & hours_until_full_charge) ---
+        # Hämtas endast för Sonnen i samband med /signal (var 5:e minut), aldrig i snabba loopen.
+        # Fail-safe: skicka aldrig 0/0.0 som fallback vid fel eller saknat värde.
+        hours_since_full_charge = None
+        hours_until_full_charge = None
+        if self.config.get("battery_type") == BATTERY_TYPE_SONNEN:
+            raw_since = None
+            raw_until = None
+            timers_getter = getattr(self.battery_api, "get_full_charge_timers", None)
+            since_getter = getattr(self.battery_api, "get_hours_since_full_charge", None)
+            if callable(timers_getter) and asyncio.iscoroutinefunction(timers_getter):
+                try:
+                    timers = await timers_getter()
+                    if isinstance(timers, dict):
+                        raw_since = timers.get("hours_since_full_charge")
+                        raw_until = timers.get("hours_until_full_charge")
+                except Exception as err:
+                    _LOGGER.debug("Kunde inte hämta full_charge_timers: %s", err)
+            elif callable(since_getter) and asyncio.iscoroutinefunction(since_getter):
+                try:
+                    raw_since = await since_getter()
+                except Exception as err:
+                    _LOGGER.debug("Kunde inte hämta hours_since_full_charge: %s", err)
+
+            if (
+                raw_since is not None
+                and not isinstance(raw_since, bool)
+                and isinstance(raw_since, (int, float))
+                and math.isfinite(raw_since)
+                and raw_since >= 0.0
+            ):
+                hours_since_full_charge = round(float(raw_since), 2)
+
+            if (
+                raw_until is not None
+                and not isinstance(raw_until, bool)
+                and isinstance(raw_until, (int, float))
+                and math.isfinite(raw_until)
+                and raw_until >= 0.0
+            ):
+                rounded_until = round(float(raw_until), 2)
+                if rounded_until < 10000.0:
+                    hours_until_full_charge = rounded_until
+
+        # 5. Payload (Endast det backend behöver)
+        payload = {
+            "inverter_online": True,
+            "soc": reported_soc,
+            "is_in_maintenance": is_in_maintenance,
+            "is_ev_charging": is_ev_charging,
+            "is_offgrid": is_offgrid,
+            "ha_version": self.version,
+            "current_consumption_kw": current_consumption_kw,
+            "inverter_brand": self.config.get("battery_type", "unknown"),
+        }
+
+        sw_ver = getattr(self.battery_api, "software_version", None)
+        if callable(sw_ver) or type(sw_ver).__name__ in ("MagicMock", "Mock", "AsyncMock"):
+            sw_ver = None
+        if sw_ver is not None and str(sw_ver).strip():
+            payload["inverter_software_version"] = str(sw_ver).strip()
+
+        supports_export_limit = getattr(self.battery_api, "supports_bess_export_limit", None)
+        if isinstance(supports_export_limit, bool):
+            payload["supports_bess_export_limit"] = supports_export_limit
+
+        if has_ev_power_sensor and not has_unmeasured_ev_charging:
+            payload["ev_power_kw"] = round(ev_power_kw_total, 3)
+
+        if current_solar_kw is not None:
+            payload["current_solar_kw"] = current_solar_kw
+
+        if water_heater_temp is not None:
+            payload["water_heater_temp"] = water_heater_temp
+
+        if hours_since_full_charge is not None:
+            payload["hours_since_full_charge"] = hours_since_full_charge
+
+        if hours_until_full_charge is not None:
+            payload["hours_until_full_charge"] = hours_until_full_charge
+
+        return True, payload, soc, hardware_min_soc, is_in_maintenance
+
     async def _async_update_data(self):
         """Körs var 5:e minut."""
         session = async_get_clientsession(self.hass)
+        inverter_online = True
 
         for attempt in range(3):
             try:
-                # 1. Hämta SOC
-                soc = await self.battery_api.get_current_soc()
-
-                try:
-                    hardware_min_soc = float(self.config.get("min_soc", 0.0))
-                except (ValueError, TypeError):
-                    hardware_min_soc = 0.0
-
-                # Hämta reservkapacitet om batteriet stöder det (tex Sonnen EM_USOC)
-                if hasattr(self.battery_api, "get_min_soc"):
-                    min_val = await self.battery_api.get_min_soc()
-                    if min_val is not None:
-                        hardware_min_soc = min_val
-
-                if (
-                    hardware_min_soc == 0.0
-                    and hasattr(self.battery_api, "coordinator")
-                    and getattr(self.battery_api.coordinator, "data", None)
-                ):
-                    em_usoc = self.battery_api.coordinator.data.get("EM_USOC")
-                    if em_usoc is not None:
-                        try:
-                            hardware_min_soc = float(em_usoc)
-                        except (ValueError, TypeError):
-                            pass
-
-                if soc is None:
-                    raise ValueError("Batteriets SoC kunde inte läsas av. Sensorn kanske startar upp?")
-
-                # Skala SoC så att molnet ser det tillgängliga fönstret (t.ex. 5-100%) som 0-100%.
-                # Detta döljer hårdvarureserven helt för molnet.
-                reported_soc = 0.0
-                if hardware_min_soc < 100.0:
-                    reported_soc = max(0.0, (soc - hardware_min_soc) / (100.0 - hardware_min_soc) * 100.0)
-                reported_soc = round(reported_soc, 1)
-
-                # --- SENSOR GLITCH FILTER ---
-                # Förhindrar orimliga spikar (t.ex. när Sonnen går ner i sleep mode på 0% och rapporterar 100%)
-                if hasattr(self, "_last_valid_soc") and self._last_valid_soc is not None:
-                    if reported_soc - self._last_valid_soc > 30.0:
-                        _LOGGER.warning(
-                            f"Ignorerar orimligt SoC-hopp från {self._last_valid_soc}% till {reported_soc}%. "
-                            "Förmodligen ett sensor-glitch från batteriet."
-                        )
-                        reported_soc = self._last_valid_soc
-                self._last_valid_soc = reported_soc
-
-                is_in_maintenance = False
-                if (
-                    hasattr(self, "peak_guard")
-                    and self.peak_guard
-                    and not getattr(self, "_is_passive_mode", False)
-                ):
-                    is_in_maintenance = self.peak_guard.in_maintenance
-
-                # --- EV CHARGING SENSOR ---
-                is_ev_charging = False
-                ev_power_kw_total = 0.0
-                has_ev_power_sensor = False
-                has_unmeasured_ev_charging = False
-
-                from .const import CONF_EV_C1_IS_CHARGING, CONF_EV_C2_IS_CHARGING
-                ev_sensors = list(
-                    dict.fromkeys(
-                        s
-                        for s in (
-                            self.config.get("ev_charging_sensor"),
-                            self.config.get(CONF_EV_C1_IS_CHARGING),
-                            self.config.get(CONF_EV_C2_IS_CHARGING),
-                        )
-                        if s
-                    )
-                )
-
-                for entity_id in ev_sensors:
-                    ev_state = self.hass.states.get(entity_id)
-                    if ev_state and ev_state.state not in ["unknown", "unavailable"]:
-                        val = ev_state.state.lower()
-                        sensor_is_charging = False
-                        # Hantera Binary Sensor, specifik status eller numeriskt effektvärde (>0W)
-                        if val in ["on", "true", "charging", "boosting", "1", "på", "charge", "sant"]:
-                            sensor_is_charging = True
-                        else:
-                            try:
-                                if float(val) > 0:
-                                    sensor_is_charging = True
-                            except ValueError:
-                                pass
-                        if sensor_is_charging:
-                            is_ev_charging = True
-
-                        sensor_has_power = False
-                        try:
-                            attrs = getattr(ev_state, "attributes", None)
-                            unit = attrs.get("unit_of_measurement") if isinstance(attrs, dict) else None
-                            if isinstance(unit, str) and unit.strip().lower() in ("w", "watt", "kw", "kilowatt"):
-                                p_val = max(0.0, float(ev_state.state))
-                                if unit.strip().lower() in ("w", "watt"):
-                                    p_val /= 1000.0
-                                ev_power_kw_total += p_val
-                                has_ev_power_sensor = True
-                                sensor_has_power = True
-                        except (ValueError, TypeError):
-                            pass
-
-                        if sensor_is_charging and not sensor_has_power:
-                            has_unmeasured_ev_charging = True
-
-                current_consumption_kw = 0.0
-                current_load_w = None
-
-                # --- PRIO 1: Beräkning av formeln (Högsta prio via intern batterilogik) ---
-                # Huawei räknar t.ex. ut Grid + Inverter Active Power här för att inkludera solproduktion
-                if hasattr(self.battery_api, "get_calculated_consumption"):
-                    current_load_w = await self.battery_api.get_calculated_consumption()
-
-                # Inbyggd genväg för Sonnen (Sonnen Husförbrukning / Consumption_W)
-                if current_load_w is None and hasattr(self.battery_api, "coordinator"):
-                    data = getattr(self.battery_api.coordinator, "data", None)
-                    if data and "Consumption_W" in data:
-                        try:
-                            current_load_w = float(data["Consumption_W"])
-                        except (ValueError, TypeError):
-                            pass
-
-                # --- PRIO 2: Användarens konfigurerade virtuella last-sensor ---
-                if current_load_w is None:
-                    virtual_load_id = self.config.get("virtual_load_sensor")
-                    if virtual_load_id:
-                        state = self.hass.states.get(virtual_load_id)
-                        if state and state.state not in ["unknown", "unavailable"]:
-                            try:
-                                val = float(state.state)
-                                unit = state.attributes.get("unit_of_measurement")
-                                if unit and unit.lower() in ["kw", "kilowatt"]:
-                                    val *= 1000.0
-                                current_load_w = val
-                            except ValueError:
-                                pass
-
-                # --- PRIO 3: Beräkning via generiska HA-sensorer (Grid + Batteri) ---
-                # Används om ingen annan metod finns. Observera att detta missar solproduktion.
-                if current_load_w is None:
-                    grid_id = self.config.get("grid_sensor")
-                    bat_id = self.config.get("battery_power_sensor")
-
-                    if grid_id or bat_id:
-                        g_val = None
-                        b_val = None
-
-                        if grid_id:
-                            grid_state = self.hass.states.get(grid_id)
-                            if grid_state and grid_state.state not in ["unknown", "unavailable"]:
-                                try:
-                                    g_val = float(grid_state.state)
-                                    unit = grid_state.attributes.get("unit_of_measurement")
-                                    if unit and unit.lower() in ["kw", "kilowatt"]:
-                                        g_val *= 1000.0
-                                    if self.config.get("grid_sensor_invert", False):
-                                        g_val = -g_val
-                                except ValueError:
-                                    pass
-
-                        if bat_id:
-                            bat_state = self.hass.states.get(bat_id)
-                            if bat_state and bat_state.state not in ["unknown", "unavailable"]:
-                                try:
-                                    b_val = float(bat_state.state)
-                                    unit = bat_state.attributes.get("unit_of_measurement")
-                                    if unit and unit.lower() in ["kw", "kilowatt"]:
-                                        b_val *= 1000.0
-                                    if self.config.get("battery_sensor_invert", False):
-                                        b_val = -b_val
-                                except ValueError:
-                                    pass
-
-                        if g_val is not None or b_val is not None:
-                            current_load_w = (g_val or 0.0) + (b_val or 0.0)
-
-                # --- PRIO 4: Fallback till API-specifika sensorer (t.ex. Huawei EMMA/SDongle) ---
-                if current_load_w is None and hasattr(self.battery_api, "get_house_consumption"):
-                    current_load_w = await self.battery_api.get_house_consumption()
-
-                if current_load_w is not None:
-                    # Ett hus kan inte ha negativ förbrukning. Negativa värden beror oftast på
-                    # mätfel eller fördröjningar mellan sensorernas uppdateringar.
-                    if current_load_w < 0:
-                        current_load_w = 0.0
-                    current_consumption_kw = round(current_load_w / 1000.0, 3)
-                else:
-                    _LOGGER.debug(
-                        "Husförbrukning kunde inte beräknas (sensorer under uppstart?). "
-                        "Skickar 0.0 kW till molnet."
-                    )
-
-                # --- SOLPRODUKTION ---
-                current_solar_kw = None
-                current_solar_w = None
-
-                if hasattr(self.battery_api, "get_solar_power"):
-                    current_solar_w = await self.battery_api.get_solar_power()
-
-                if current_solar_w is None:
-                    solar_id = self.config.get("solar_sensor")
-                    if solar_id:
-                        solar_state = self.hass.states.get(solar_id)
-                        if solar_state and solar_state.state not in ["unknown", "unavailable"]:
-                            try:
-                                val = float(solar_state.state)
-                                unit = solar_state.attributes.get("unit_of_measurement")
-                                if unit and unit.lower() in ["kw", "kilowatt"]:
-                                    val *= 1000.0
-                                current_solar_w = val
-                            except ValueError:
-                                pass
-
-                if current_solar_w is not None:
-                    if current_solar_w < 0:
-                        current_solar_w = 0.0
-                    current_solar_kw = round(current_solar_w / 1000.0, 3)
-
-                self.current_load_w = current_load_w
-
-                # --- OFFGRID STATUS ---
-                is_offgrid = False
-
-                # 1. Check if battery API implements is_offgrid natively
-                if hasattr(self.battery_api, "is_offgrid"):
-                    if asyncio.iscoroutinefunction(self.battery_api.is_offgrid):
-                        is_offgrid = await self.battery_api.is_offgrid()
-                    else:
-                        is_offgrid = self.battery_api.is_offgrid()
-
-                # --- VARMVATTEN TEMPERATUR ---
-                water_heater_temp_id = self.config.get("water_heater_temp_sensor")
-                water_heater_temp = None
-                if water_heater_temp_id:
-                    vh_temp_state = self.hass.states.get(water_heater_temp_id)
-                    if vh_temp_state and vh_temp_state.state not in ["unknown", "unavailable"]:
-                        try:
-                            water_heater_temp = round(float(vh_temp_state.state), 1)
-                        except (ValueError, TypeError):
-                            pass
-
-                # --- SONNEN CELLBALANSERING (hours_since_full_charge & hours_until_full_charge) ---
-                # Hämtas endast för Sonnen i samband med /signal (var 5:e minut), aldrig i snabba loopen.
-                # Fail-safe: skicka aldrig 0/0.0 som fallback vid fel eller saknat värde.
-                hours_since_full_charge = None
-                hours_until_full_charge = None
-                if self.config.get("battery_type") == BATTERY_TYPE_SONNEN:
-                    raw_since = None
-                    raw_until = None
-                    timers_getter = getattr(self.battery_api, "get_full_charge_timers", None)
-                    since_getter = getattr(self.battery_api, "get_hours_since_full_charge", None)
-                    if callable(timers_getter) and asyncio.iscoroutinefunction(timers_getter):
-                        try:
-                            timers = await timers_getter()
-                            if isinstance(timers, dict):
-                                raw_since = timers.get("hours_since_full_charge")
-                                raw_until = timers.get("hours_until_full_charge")
-                        except Exception as err:
-                            _LOGGER.debug("Kunde inte hämta full_charge_timers: %s", err)
-                    elif callable(since_getter) and asyncio.iscoroutinefunction(since_getter):
-                        try:
-                            raw_since = await since_getter()
-                        except Exception as err:
-                            _LOGGER.debug("Kunde inte hämta hours_since_full_charge: %s", err)
-
-                    if (
-                        raw_since is not None
-                        and not isinstance(raw_since, bool)
-                        and isinstance(raw_since, (int, float))
-                        and math.isfinite(raw_since)
-                        and raw_since >= 0.0
-                    ):
-                        hours_since_full_charge = round(float(raw_since), 2)
-
-                    if (
-                        raw_until is not None
-                        and not isinstance(raw_until, bool)
-                        and isinstance(raw_until, (int, float))
-                        and math.isfinite(raw_until)
-                        and raw_until >= 0.0
-                    ):
-                        rounded_until = round(float(raw_until), 2)
-                        if rounded_until < 10000.0:
-                            hours_until_full_charge = rounded_until
-
-                # 5. Payload (Endast det backend behöver)
-                payload = {
-                    "soc": reported_soc,
-                    "is_in_maintenance": is_in_maintenance,
-                    "is_ev_charging": is_ev_charging,
-                    "is_offgrid": is_offgrid,
-                    "ha_version": self.version,
-                    "current_consumption_kw": current_consumption_kw,
-                    "inverter_brand": self.config.get("battery_type", "unknown")
-                }
-
-                sw_ver = getattr(self.battery_api, "software_version", None)
-                if callable(sw_ver) or type(sw_ver).__name__ in ("MagicMock", "Mock", "AsyncMock"):
-                    sw_ver = None
-                if sw_ver is not None and str(sw_ver).strip():
-                    payload["inverter_software_version"] = str(sw_ver).strip()
-
-                supports_export_limit = getattr(self.battery_api, "supports_bess_export_limit", None)
-                if isinstance(supports_export_limit, bool):
-                    payload["supports_bess_export_limit"] = supports_export_limit
-
-                if has_ev_power_sensor and not has_unmeasured_ev_charging:
-                    payload["ev_power_kw"] = round(ev_power_kw_total, 3)
-
-                if current_solar_kw is not None:
-                    payload["current_solar_kw"] = current_solar_kw
-
-                if water_heater_temp is not None:
-                    payload["water_heater_temp"] = water_heater_temp
-
-                if hours_since_full_charge is not None:
-                    payload["hours_since_full_charge"] = hours_since_full_charge
-
-                if hours_until_full_charge is not None:
-                    payload["hours_until_full_charge"] = hours_until_full_charge
+                (
+                    inverter_online,
+                    payload,
+                    soc,
+                    hardware_min_soc,
+                    is_in_maintenance,
+                ) = await self._async_collect_telemetry()
 
                 headers = {"X-API-Key": self.api_key}
                 lang = get_configured_language(self.config)
@@ -586,6 +835,13 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                     )
                     if self._is_passive_mode:
                         _LOGGER.debug("Passive mode active. Not applying actions to battery from cloud.")
+                    elif not inverter_online or data.get("reason_code") == "inverter_offline":
+                        _LOGGER.debug(
+                            "Inverter offline (inverter_online=%s, reason_code=%s). "
+                            "Not applying actions to battery.",
+                            inverter_online,
+                            data.get("reason_code"),
+                        )
                     elif (
                         not is_in_maintenance
                         and not (hasattr(self, "peak_guard") and self.peak_guard.is_active)
@@ -596,7 +852,7 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                         and not ev_hold_override
                     ):
                         # Spärra manuell urladdning om vi har nått hårdvarureserven (t.ex. Sonnen Backup)
-                        if action == "DISCHARGE" and soc <= hardware_min_soc:
+                        if action == "DISCHARGE" and soc is not None and soc <= hardware_min_soc:
                             _LOGGER.info(
                                 f"Batteriets SoC ({soc}%) har nått hårdvarureserven "
                                 f"({hardware_min_soc}%). Avbryter urladdning."
@@ -703,10 +959,12 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                     await asyncio.sleep(5)
                 else:
                     _LOGGER.exception("Light-Error after 3 attempts")
-                    # Släpp batteriet till Auto-läge om vi tappar kontakten helt
+                    # Släpp batteriet till Auto-läge om vi tappar kontakten helt (om växelriktaren är nåbar lokalt)
                     try:
                         if getattr(self, "_is_passive_mode", False):
                             _LOGGER.debug("Passive mode active. Skipping fallback to IDLE on connection error.")
+                        elif not inverter_online:
+                            _LOGGER.debug("Inverter offline locally. Skipping fallback to IDLE on cloud error.")
                         else:
                             await self.battery_api.apply_action("IDLE")
                     except Exception as fallback_err:

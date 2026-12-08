@@ -19,6 +19,7 @@
 import logging
 import asyncio
 import math
+import time
 from datetime import timedelta
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from .api import SonnenAPI
@@ -59,6 +60,29 @@ _LOGGER = logging.getLogger(__name__)
 
 POLL_INTERVAL_ACTIVE = timedelta(seconds=10)
 POLL_INTERVAL_PASSIVE = timedelta(seconds=30)
+SONNEN_STALE_TIMEOUT_SECONDS = 900.0  # 15 minuter (ADR-053)
+SONNEN_ERROR_MAX_LEN = 200
+
+
+def _format_sonnen_error(api, err: Exception) -> str:
+    """Formaterar ett kort enkelradigt felmeddelande (max 200 tecken) för Sonnen-fel."""
+    host = getattr(api, "_host", None)
+    port = getattr(api, "_port", None)
+    if isinstance(host, str) and host.strip():
+        target = f"{host.strip()}:{port}" if isinstance(port, (int, str)) and str(port).strip() else host.strip()
+    else:
+        target = "local API"
+
+    err_type = type(err).__name__
+    err_detail = " ".join(str(err).split())
+    if err_detail and err_detail != err_type:
+        msg = f"Sonnen unreachable at {target} ({err_type}: {err_detail})"
+    else:
+        msg = f"Sonnen unreachable at {target} ({err_type})"
+
+    if len(msg) > SONNEN_ERROR_MAX_LEN:
+        return msg[: SONNEN_ERROR_MAX_LEN - 3] + "..."
+    return msg
 
 
 class SonnenBattery(BatteryApi):
@@ -73,6 +97,8 @@ class SonnenBattery(BatteryApi):
         self._is_modern_ems: bool = False
         self._site_limits_probed: bool = False
         self._last_site_limits: dict | None = None
+        self._last_success_ts: float | None = None
+        self._last_error: str | None = None
         self.coordinator = DataUpdateCoordinator(
             hass,
             _LOGGER,
@@ -160,16 +186,69 @@ class SonnenBattery(BatteryApi):
                 "Provar igen vid nästa statusläsning."
             )
 
+    def _is_data_fresh(self) -> bool:
+        """Returnerar False om senaste lokala Sonnen-poll misslyckades eller data är > 15 min gammal."""
+        if getattr(self, "_last_error", None):
+            return False
+        coord = getattr(self, "coordinator", None)
+        if coord is not None and getattr(coord, "last_update_success", True) is False:
+            return False
+        last_ts = getattr(self, "_last_success_ts", None)
+        if isinstance(last_ts, (int, float)) and (time.monotonic() - last_ts) > SONNEN_STALE_TIMEOUT_SECONDS:
+            return False
+        return True
+
+    @property
+    def has_fresh_local_poll(self) -> bool:
+        """True om Sonnen lokalt API har svarat lyckat inom stale-gränsen."""
+        last_ts = getattr(self, "_last_success_ts", None)
+        return (
+            self._is_data_fresh()
+            and isinstance(last_ts, (int, float))
+            and (time.monotonic() - last_ts) <= SONNEN_STALE_TIMEOUT_SECONDS
+        )
+
+    def get_inverter_health(self) -> tuple[bool, str | None]:
+        """Rapporterar lokal anslutningshälsa för Sonnen (ADR-053)."""
+        last_error = getattr(self, "_last_error", None)
+        if isinstance(last_error, str) and last_error:
+            return False, last_error
+
+        coord = getattr(self, "coordinator", None)
+        if coord is not None and getattr(coord, "last_update_success", True) is False:
+            last_exc = getattr(coord, "last_exception", None)
+            if isinstance(last_exc, Exception):
+                return False, _format_sonnen_error(getattr(self, "_api", None), last_exc)
+            api = getattr(self, "_api", None)
+            host = getattr(api, "_host", None)
+            port = getattr(api, "_port", None)
+            if isinstance(host, str) and host.strip():
+                has_port = isinstance(port, (int, str)) and str(port).strip()
+                target = f"{host.strip()}:{port}" if has_port else host.strip()
+            else:
+                target = "local API"
+            return False, f"Sonnen unreachable at {target}"
+
+        last_ts = getattr(self, "_last_success_ts", None)
+        if isinstance(last_ts, (int, float)):
+            age_s = time.monotonic() - last_ts
+            if age_s > SONNEN_STALE_TIMEOUT_SECONDS:
+                mins = int(age_s // 60)
+                return False, f"Sonnen local telemetry stale ({mins} min since last update)"
+
+        return True, None
+
     async def _async_update_data(self):
         """Hämtar data från Sonnen lokalt."""
-        if self._software_version is None:
-            await self.async_init_version()
-
         try:
             raw_status = await self._api.async_get_status()
             status_data = dict(raw_status) if isinstance(raw_status, dict) else {}
+            self._last_success_ts = time.monotonic()
+            self._last_error = None
             if self._software_version is None and "DE_Software" in status_data:
                 self._process_software_version(status_data["DE_Software"])
+            if self._software_version is None:
+                await self.async_init_version()
 
             if self.supports_bess_export_limit:
                 try:
@@ -180,10 +259,14 @@ class SonnenBattery(BatteryApi):
                     _LOGGER.debug("Kunde inte hämta aktiva site limits från Sonnen: %s", limits_err)
             return status_data
         except Exception as e:
+            self._last_error = _format_sonnen_error(self._api, e)
             raise UpdateFailed(f"Kunde inte hämta Sonnen data: {e}") from e
 
     async def get_current_soc(self) -> float | None:
         """Hämtar aktuell laddningsgrad (SoC) i procent."""
+        if not self._is_data_fresh():
+            return None
+
         data = self.coordinator.data
         if data and "USOC" in data:
             return float(data["USOC"])
@@ -416,6 +499,8 @@ class SonnenBattery(BatteryApi):
             # Legacy IDLE: Växla tillbaka till Mode 2 (Self-Consumption)
             return await self._api.async_set_operating_mode(2)
     async def get_virtual_load(self) -> float | None:
+        if not self._is_data_fresh():
+            return None
         data = self.coordinator.data
         if data and "Consumption_W" in data and "Production_W" in data:
             try:
@@ -426,6 +511,8 @@ class SonnenBattery(BatteryApi):
 
     async def get_solar_power(self) -> float | None:
         """Hämtar solproduktion i Watt."""
+        if not self._is_data_fresh():
+            return None
         data = self.coordinator.data
         if data and "Production_W" in data:
             try:
@@ -485,6 +572,8 @@ class SonnenBattery(BatteryApi):
             return None
 
     async def get_battery_power(self) -> float | None:
+        if not self._is_data_fresh():
+            return None
         data = self.coordinator.data
         if data and "Pac_total_W" in data:
             try:
@@ -494,6 +583,8 @@ class SonnenBattery(BatteryApi):
         return None
 
     async def get_grid_power(self) -> float | None:
+        if not self._is_data_fresh():
+            return None
         data = self.coordinator.data
         if data and "GridFeedIn_W" in data:
             # Sonnen: Positiv = Export. PeakGuard förväntar sig Negativ = Export.
@@ -504,6 +595,8 @@ class SonnenBattery(BatteryApi):
         return None
 
     async def get_status_text(self) -> str | None:
+        if not self._is_data_fresh():
+            return None
         data = self.coordinator.data
         if data and "SystemStatus" in data:
             return str(data["SystemStatus"])
@@ -511,11 +604,12 @@ class SonnenBattery(BatteryApi):
 
     async def is_offgrid(self) -> bool:
         """Kollar offgrid-status för Sonnen."""
-        data = self.coordinator.data
-        if data and "SystemStatus" in data:
-            system_status = data.get("SystemStatus")
-            if system_status and str(system_status).strip().lower() != "ongrid":
-                return True
+        if self._is_data_fresh():
+            data = self.coordinator.data
+            if data and "SystemStatus" in data:
+                system_status = data.get("SystemStatus")
+                if system_status and str(system_status).strip().lower() != "ongrid":
+                    return True
 
         # Fallback to generic offgrid sensor logic
         return await super().is_offgrid()

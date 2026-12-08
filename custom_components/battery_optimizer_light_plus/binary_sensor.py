@@ -147,8 +147,13 @@ class SonnenConnectionSensor(CoordinatorEntity, BinarySensorEntity):
         )
 
     @property
+    def available(self) -> bool:
+        """Håll alltid anslutningssensorn tillgänglig så den visar Disconnected istället för Unavailable."""
+        return True
+
+    @property
     def is_on(self):
-        return self.coordinator.last_update_success
+        return bool(self.coordinator.last_update_success)
 
 
 class BatteryLightPeakGuardInterveningBinarySensor(CoordinatorEntity, BinarySensorEntity):
