@@ -56,8 +56,9 @@ def build_sensor_entities(main_coordinator, sonnen_coord) -> list:
         ),
         SonnenInternalSensor(
             main_coordinator, sonnen_coord, "EM_USOC", "Sonnen Backup Reserv",
-            PERCENTAGE, SensorDeviceClass.BATTERY, EntityCategory.DIAGNOSTIC,
-            translation_key="sonnen_backup_reserve"
+            PERCENTAGE, None, EntityCategory.DIAGNOSTIC,
+            translation_key="sonnen_backup_reserve",
+            icon="mdi:battery-lock",
         ),
         SonnenVirtualLoadSensor(main_coordinator, sonnen_coord),
         SonnenControlModeSensor(main_coordinator, sonnen_coord),
@@ -77,6 +78,7 @@ class SonnenInternalSensor(CoordinatorEntity, SensorEntity):
         entity_category=None,
         invert=False,
         translation_key=None,
+        icon=None,
     ):
         super().__init__(sonnen_coord)
         self.main_coordinator = main_coordinator
@@ -90,10 +92,12 @@ class SonnenInternalSensor(CoordinatorEntity, SensorEntity):
         self._attr_unique_id = f"{main_coordinator.api_key}_sonnen_{key}"
         self._attr_native_unit_of_measurement = unit
         self._attr_device_class = device_class
-        if device_class:
+        if device_class or unit:
             self._attr_state_class = SensorStateClass.MEASUREMENT
         if entity_category:
             self._attr_entity_category = entity_category
+        if icon:
+            self._attr_icon = icon
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -108,7 +112,11 @@ class SonnenInternalSensor(CoordinatorEntity, SensorEntity):
             val = self.coordinator.data[self._key]
             try:
                 # Försök konvertera till siffror om det är mätvärden
-                parsed_val = float(val) if '.' in str(val) or self._attr_device_class else val
+                parsed_val = (
+                    float(val)
+                    if '.' in str(val) or self._attr_device_class or self._attr_native_unit_of_measurement
+                    else val
+                )
                 if isinstance(parsed_val, float):
                     parsed_val = round(parsed_val, 1)
                 if self._invert and isinstance(parsed_val, (int, float)):

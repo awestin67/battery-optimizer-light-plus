@@ -185,11 +185,10 @@ class BatteryLightBufferSensor(BatteryOptimizerSensorBase):
         super().__init__(coordinator)
         self._attr_name = "Optimizer Light Buffer Target"
         self._attr_unique_id = f"{coordinator.api_key}_light_buffer"
-        self._attr_unit_of_measurement = "%"
+        self._attr_native_unit_of_measurement = PERCENTAGE
         self._attr_icon = "mdi:shield-check"
-
-        # Visar batteri-procent snyggt i HA
-        self._attr_device_class = SensorDeviceClass.BATTERY
+        # Sätt inte SensorDeviceClass.BATTERY här – HA visar första BATTERY-sensorn
+        # som enhetens batterinivå (SoC) i enhetssidans övre högra hörn.
 
     @property
     def state(self):

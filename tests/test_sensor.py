@@ -598,5 +598,39 @@ def test_peak_guard_state_sensor_missing_or_legacy_backend():
     assert sensor.native_value is None
 
 
+def test_only_actual_soc_uses_battery_device_class():
+    """Endast verklig batterinivå (SoC) får ha SensorDeviceClass.BATTERY så HA visar rätt batteriikon på enheten."""
+    from homeassistant.components.sensor import SensorDeviceClass, SensorStateClass
+    from custom_components.battery_optimizer_light_plus.batteries.sonnen.sensor import (
+        build_sensor_entities,
+    )
+
+    coordinator = MagicMock()
+    coordinator.api_key = "soc_key"
+    coordinator.data = {"min_soc_buffer": 0.0}
+
+    buffer_sensor = BatteryLightBufferSensor(coordinator)
+    assert getattr(buffer_sensor, "_attr_device_class", None) != SensorDeviceClass.BATTERY
+
+    sonnen_coord = MagicMock()
+    sonnen_coord.data = {"USOC": 8, "EM_USOC": "5"}
+    sonnen_entities = build_sensor_entities(coordinator, sonnen_coord)
+
+    battery_class_entities = [
+        e for e in sonnen_entities
+        if getattr(e, "_attr_device_class", None) == SensorDeviceClass.BATTERY
+    ]
+    assert len(battery_class_entities) == 1
+    assert battery_class_entities[0]._key == "USOC"
+    assert battery_class_entities[0].state == 8.0
+
+    backup_reserve = next(e for e in sonnen_entities if getattr(e, "_key", None) == "EM_USOC")
+    assert backup_reserve._attr_device_class is None
+    assert backup_reserve._attr_state_class == SensorStateClass.MEASUREMENT
+    assert backup_reserve._attr_icon == "mdi:battery-lock"
+    assert backup_reserve.state == 5.0
+
+
+
 
 
