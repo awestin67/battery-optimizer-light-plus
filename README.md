@@ -50,7 +50,7 @@ The system combines **Cloud Intelligence** (price optimization and arbitrage) wi
 | ☀️ [Sonnen](#sonnen) | API v2 + Auth-Token | Local API (EMS Site Limits on newer firmware) |
 | 🌑 [Huawei Luna2000](#huawei-luna2000) | Official `Huawei Solar` integration | Via Home Assistant |
 | ⚡ [Homevolt](#homevolt) | [Homevolt Local](https://github.com/JohNan/homeassistant-homevolt-local) (HACS) | Via Home Assistant |
-| 🔌 [Solis Modbus](#solis-modbus) | [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS) | Via Home Assistant |
+| 🔌 [Solis Modbus](#solis-modbus) | [Solis Modbus](https://github.com/Pho3niX90/solis_modbus) (HACS) | Via Home Assistant |
 | 🔋 [Sigenergy](#sigenergy) | [Sigenergy-Local-Modbus](https://github.com/TypQxQ/Sigenergy-Local-Modbus) (HACS) | Via Home Assistant |
 | 🔋 [Solinteg](#solinteg) | [SolaX Inverter Modbus](https://github.com/wills106/homeassistant-solax-modbus) (HACS) | Via Home Assistant |
 | ☀️ [Kostal Plenticore](#kostal-plenticore) | Official `Kostal Plenticore` integration + Modbus TCP | Modbus TCP |
@@ -108,7 +108,7 @@ Controls Homevolt batteries locally via Home Assistant.
 ### 🔌 Solis Modbus
 Controls Solis batteries locally via Pho3niX90's Solis Modbus integration.
 
-* **Requirement:** [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS), pre-configured.
+* **Requirement:** [Solis Modbus](https://github.com/Pho3niX90/solis_modbus) (HACS), pre-configured.
 * **Compatibility:** Primarily optimized for **Solis S6 Hybrid** (EH models).
 * **Note:** *Auto-Discovery* locates measurement and control entities and adapts to different languages and versions of the integration.
 

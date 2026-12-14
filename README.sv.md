@@ -50,7 +50,7 @@ Systemet kombinerar **Molnintelligens** (prisoptimering och arbitrage) med **Lok
 | ☀️ [Sonnen](#sonnen) | API v2 + Auth-Token | Lokalt API (EMS Site Limits på nyare firmware) |
 | 🌑 [Huawei Luna2000](#huawei-luna2000) | Officiella `Huawei Solar`-integrationen | Via Home Assistant |
 | ⚡ [Homevolt](#homevolt) | [Homevolt Local](https://github.com/JohNan/homeassistant-homevolt-local) (HACS) | Via Home Assistant |
-| 🔌 [Solis Modbus](#solis-modbus) | [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS) | Via Home Assistant |
+| 🔌 [Solis Modbus](#solis-modbus) | [Solis Modbus](https://github.com/Pho3niX90/solis_modbus) (HACS) | Via Home Assistant |
 | 🔋 [Sigenergy](#sigenergy) | [Sigenergy-Local-Modbus](https://github.com/TypQxQ/Sigenergy-Local-Modbus) (HACS) | Via Home Assistant |
 | 🔋 [Solinteg](#solinteg) | [SolaX Inverter Modbus](https://github.com/wills106/homeassistant-solax-modbus) (HACS) | Via Home Assistant |
 | ☀️ [Kostal Plenticore](#kostal-plenticore) | Officiella `Kostal Plenticore`-integrationen + Modbus TCP | Modbus TCP |
@@ -108,7 +108,7 @@ Styr Homevolt-batterier lokalt via Home Assistant.
 ### 🔌 Solis Modbus
 Styr Solis-batterier lokalt via Pho3niX90:s Solis Modbus-integration.
 
-* **Krav:** [Solis Modbus](https://github.com/hultenvp/solis-sensor) (HACS), förkonfigurerad.
+* **Krav:** [Solis Modbus](https://github.com/Pho3niX90/solis_modbus) (HACS), förkonfigurerad.
 * **Kompatibilitet:** Optimerad primärt för **Solis S6 Hybrid** (EH-modeller).
 * **Notera:** *Auto-Discovery* letar upp mät- och styrentiteter och anpassar sig till olika språk och versioner av integrationen.
 
