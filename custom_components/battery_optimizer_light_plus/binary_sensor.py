@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from collections.abc import Mapping
 from datetime import datetime, timezone
 from homeassistant.components.binary_sensor import BinarySensorEntity, BinarySensorDeviceClass # type: ignore
 from homeassistant.helpers.entity import DeviceInfo # type: ignore
@@ -58,9 +59,25 @@ _EV_CAR2_CONFIG_KEYS = (
 )
 
 
-def _is_ev_car_configured(entry_data: dict, car_index: int) -> bool:
+def _is_ev_car_configured(entry_data: Mapping, car_index: int) -> bool:
     keys = _EV_CAR1_CONFIG_KEYS if car_index == 1 else _EV_CAR2_CONFIG_KEYS
     return any(bool(entry_data.get(k)) for k in keys)
+
+
+def _get_entry_config(entry, coordinator) -> dict:
+    """Hämtar sammanslagen konfiguration från entry.data/options (MappingProxyType i HA)."""
+    config: dict = {}
+    raw_data = getattr(entry, "data", None)
+    if isinstance(raw_data, Mapping):
+        config.update(raw_data)
+    raw_options = getattr(entry, "options", None)
+    if isinstance(raw_options, Mapping):
+        config.update(raw_options)
+    if not config:
+        coord_cfg = getattr(coordinator, "config", None)
+        if isinstance(coord_cfg, Mapping):
+            config.update(coord_cfg)
+    return config
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -71,7 +88,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         BatteryLightPeakGuardInterveningBinarySensor(coordinator),
     ]
 
-    entry_data = entry.data if isinstance(getattr(entry, "data", None), dict) else {}
+    entry_data = _get_entry_config(entry, coordinator)
     if _is_ev_car_configured(entry_data, 1):
         entities.append(BatteryLightEVActiveBinarySensor(coordinator, car_index=1))
     if _is_ev_car_configured(entry_data, 2):

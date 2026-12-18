@@ -300,4 +300,39 @@ async def test_ev_active_binary_sensor_setup_and_multi_slot_behavior():
         sensor_c1.async_write_ha_state.assert_called_once()
 
 
+@pytest.mark.asyncio
+async def test_ev_active_binary_sensor_setup_with_mapping_proxy_type():
+    """Regressionstest: ConfigEntry.data och .options är MappingProxyType i riktiga HA, inte dict."""
+    from types import MappingProxyType
+    from custom_components.battery_optimizer_light_plus.binary_sensor import (
+        BatteryLightEVActiveBinarySensor,
+    )
+    from custom_components.battery_optimizer_light_plus.const import (
+        CONF_EV_C1_CABLE_CONNECTED,
+        CONF_EV_C2_NAME,
+    )
+
+    hass = MagicMock()
+    entry = MagicMock()
+    entry.data = MappingProxyType({
+        CONF_BATTERY_TYPE: BATTERY_TYPE_SONNEN,
+        CONF_EV_C1_CABLE_CONNECTED: "binary_sensor.car1_cable",
+    })
+    entry.options = MappingProxyType({
+        CONF_EV_C2_NAME: "Bil 2",
+    })
+    coordinator = MagicMock()
+    coordinator.api_key = "12345"
+    coordinator.config = {**entry.data, **entry.options}
+    hass.data = {DOMAIN: {entry.entry_id: coordinator}}
+
+    async_add_entities = MagicMock()
+    await async_setup_entry(hass, entry, async_add_entities)
+    entities = async_add_entities.call_args[0][0]
+    ev_sensors = [e for e in entities if isinstance(e, BatteryLightEVActiveBinarySensor)]
+    assert len(ev_sensors) == 2
+    assert ev_sensors[0].entity_id == "binary_sensor.optimizer_light_ev_car1_active"
+    assert ev_sensors[1].entity_id == "binary_sensor.optimizer_light_ev_car2_active"
+
+
 
