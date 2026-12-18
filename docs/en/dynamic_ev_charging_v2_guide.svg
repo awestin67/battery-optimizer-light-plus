@@ -110,8 +110,8 @@
 
     <!-- Bullet 1 -->
     <circle cx="28" cy="236" r="4" fill="#34d399"/>
-    <rect x="40" y="220" width="146" height="30" rx="8" fill="#064e3b" fill-opacity="0.55" stroke="#34d399" stroke-width="1"/>
-    <text x="50" y="240" fill="#6ee7b7" font-size="15" font-weight="700" class="mono">binary_sensor:</text>
+    <rect x="40" y="220" width="194" height="30" rx="8" fill="#064e3b" fill-opacity="0.55" stroke="#34d399" stroke-width="1"/>
+    <text x="50" y="240" fill="#6ee7b7" font-size="14" font-weight="700" class="mono">binary_sensor / sensor:</text>
     <text x="42" y="274" fill="#f8fafc" font-size="16" font-weight="700" class="font">Cable Connected</text>
     <text x="42" y="297" fill="#cbd5e1" font-size="15" class="font">('on' / 'connected' triggers</text>
     <text x="42" y="317" fill="#cbd5e1" font-size="15" class="font">a new cloud schedule)</text>
@@ -155,31 +155,35 @@
     <text x="136" y="206" text-anchor="middle" fill="#94a3b8" font-size="15" class="font">(Home Assistant)</text>
 
     <!-- Config Box -->
-    <rect x="16" y="222" width="240" height="232" rx="12" fill="#0b1220" stroke="#334155" stroke-width="1.2"/>
+    <rect x="16" y="218" width="240" height="236" rx="12" fill="#0b1220" stroke="#334155" stroke-width="1.2"/>
 
     <!-- Row 1 -->
-    <rect x="24" y="232" width="224" height="30" rx="6" fill="#1e293b"/>
-    <text x="34" y="252" fill="#cbd5e1" font-size="13" class="font">Car 1 Name: <tspan fill="#38bdf8" font-weight="700">'Volvo'</tspan></text>
+    <rect x="24" y="226" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="244" fill="#cbd5e1" font-size="12.5" class="font">Car 1 Name: <tspan fill="#38bdf8" font-weight="700">'Volvo'</tspan></text>
 
     <!-- Row 2 -->
-    <rect x="24" y="268" width="224" height="30" rx="6" fill="#1e293b"/>
-    <text x="34" y="288" fill="#cbd5e1" font-size="13" class="font">Target kWh → <tspan fill="#38bdf8" class="mono">input_number</tspan></text>
+    <rect x="24" y="258" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="276" fill="#cbd5e1" font-size="12.5" class="font">Target kWh → <tspan fill="#38bdf8" class="mono">input_number</tspan></text>
 
     <!-- Row 3 -->
-    <rect x="24" y="304" width="224" height="30" rx="6" fill="#1e293b"/>
-    <text x="34" y="324" fill="#cbd5e1" font-size="13" class="font">Departure → <tspan fill="#38bdf8" class="mono">input_datetime</tspan></text>
+    <rect x="24" y="290" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="308" fill="#cbd5e1" font-size="12.5" class="font">Departure → <tspan fill="#38bdf8" class="mono">input_datetime</tspan></text>
 
     <!-- Row 4 -->
-    <rect x="24" y="340" width="224" height="30" rx="6" fill="#1e293b"/>
-    <text x="34" y="360" fill="#cbd5e1" font-size="13" class="font">Max Rate → <tspan fill="#38bdf8" class="mono">input_number</tspan></text>
+    <rect x="24" y="322" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="340" fill="#cbd5e1" font-size="12.5" class="font">Max Rate → <tspan fill="#38bdf8" class="mono">input_number</tspan></text>
 
     <!-- Row 5 -->
-    <rect x="24" y="376" width="224" height="30" rx="6" fill="#1e293b"/>
-    <text x="34" y="396" fill="#cbd5e1" font-size="13" class="font">Cable → <tspan fill="#38bdf8" class="mono">binary_sensor</tspan></text>
+    <rect x="24" y="354" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="372" fill="#cbd5e1" font-size="12.5" class="font">On/Off only → <tspan fill="#fbbf24" font-weight="600">fixed power (opt.)</tspan></text>
 
     <!-- Row 6 -->
-    <rect x="24" y="412" width="224" height="30" rx="6" fill="#1e293b"/>
-    <text x="34" y="432" fill="#cbd5e1" font-size="13" class="font">Charging → <tspan fill="#34d399" font-weight="600">power (W/kW)</tspan></text>
+    <rect x="24" y="386" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="404" fill="#cbd5e1" font-size="12.5" class="font">Cable → <tspan fill="#38bdf8" class="mono">binary_sensor/sensor</tspan></text>
+
+    <!-- Row 7 -->
+    <rect x="24" y="418" width="224" height="27" rx="6" fill="#1e293b"/>
+    <text x="33" y="436" fill="#cbd5e1" font-size="12.5" class="font">Charging → <tspan fill="#34d399" font-weight="600">power (W/kW)</tspan></text>
   </g>
 
   <!-- Arrow 3 -> 4 -->
@@ -198,30 +202,31 @@
       <rect x="90" y="18" width="88" height="88" rx="14" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="1.5"/>
     </g>
 
-    <text x="134" y="156" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700" class="font">4. Cloud Plan &amp;</text>
-    <text x="134" y="182" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700" class="font">Automation</text>
-    <text x="134" y="206" text-anchor="middle" fill="#94a3b8" font-size="15" class="font">BOLP Cloud Optimizer</text>
+    <text x="134" y="152" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700" class="font">4. Cloud Plan &amp;</text>
+    <text x="134" y="178" text-anchor="middle" fill="#f8fafc" font-size="22" font-weight="700" class="font">Automation</text>
+    <text x="134" y="200" text-anchor="middle" fill="#94a3b8" font-size="15" class="font">BOLP Cloud Optimizer</text>
 
     <!-- Down arrow 1 -->
-    <line x1="134" y1="216" x2="134" y2="236" stroke="#38bdf8" stroke-width="2.5"/>
-    <polyline points="128,230 134,238 140,230" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <line x1="134" y1="208" x2="134" y2="226" stroke="#38bdf8" stroke-width="2.5"/>
+    <polyline points="128,220 134,228 140,220" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
 
     <!-- Sensor Box -->
-    <rect x="16" y="242" width="236" height="76" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.2"/>
-    <text x="134" y="268" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="700" class="mono">sensor.optimizer_light_</text>
-    <text x="134" y="286" text-anchor="middle" fill="#f8fafc" font-size="13.5" font-weight="700" class="mono">ev_schedule</text>
-    <text x="134" y="307" text-anchor="middle" fill="#94a3b8" font-size="13" class="mono">(start, end, charge_kw)</text>
+    <rect x="16" y="232" width="236" height="92" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.2"/>
+    <text x="134" y="254" text-anchor="middle" fill="#38bdf8" font-size="12.5" font-weight="700" class="mono">binary_sensor.optimizer_</text>
+    <text x="134" y="271" text-anchor="middle" fill="#38bdf8" font-size="12.5" font-weight="700" class="mono">light_ev_car1_active</text>
+    <text x="134" y="292" text-anchor="middle" fill="#e2e8f0" font-size="12.5" class="font">on/off per block + <tspan class="mono" fill="#f8fafc">target_kw</tspan></text>
+    <text x="134" y="311" text-anchor="middle" fill="#94a3b8" font-size="11.5" class="font">(+ <tspan class="mono">ev_schedule</tspan> full timeline)</text>
 
     <!-- Down arrow 2 -->
-    <line x1="134" y1="322" x2="134" y2="344" stroke="#38bdf8" stroke-width="2.5"/>
+    <line x1="134" y1="328" x2="134" y2="344" stroke="#38bdf8" stroke-width="2.5"/>
     <polyline points="128,338 134,346 140,338" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
 
     <!-- Automation Box -->
-    <rect x="16" y="350" width="236" height="104" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.2"/>
-    <text x="134" y="376" text-anchor="middle" fill="#f8fafc" font-size="14.5" font-weight="700" class="font">HA Automation triggered</text>
-    <text x="134" y="396" text-anchor="middle" fill="#cbd5e1" font-size="14" class="font">at scheduled start:</text>
-    <text x="134" y="420" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="700" class="mono">number.set_value <tspan fill="#cbd5e1">&amp;</tspan></text>
-    <text x="134" y="440" text-anchor="middle" fill="#38bdf8" font-size="14" font-weight="700" class="mono">switch.turn_on</text>
+    <rect x="16" y="350" width="236" height="106" rx="10" fill="#0f172a" stroke="#475569" stroke-width="1.2"/>
+    <text x="134" y="373" text-anchor="middle" fill="#f8fafc" font-size="14" font-weight="700" class="font">HA Automation (start &amp; stop)</text>
+    <text x="134" y="394" text-anchor="middle" fill="#cbd5e1" font-size="13" class="font">Triggers on 'on' / 'off':</text>
+    <text x="134" y="418" text-anchor="middle" fill="#34d399" font-size="12.5" font-weight="700" class="mono">switch.turn_on / turn_off</text>
+    <text x="134" y="440" text-anchor="middle" fill="#38bdf8" font-size="12" font-weight="700" class="mono">+ number.set_value <tspan fill="#94a3b8" font-weight="400" class="font">(dynamic)</tspan></text>
   </g>
 
   <!-- ================= BOTTOM CALLOUT BANNER ================= -->
@@ -231,8 +236,8 @@
     <path d="M36 16 L48 38 H24 Z" fill="#fbbf24"/>
     <rect x="34.8" y="23" width="2.4" height="7" rx="1" fill="#172033"/>
     <circle cx="36" cy="34" r="1.5" fill="#172033"/>
-    <text x="64" y="33" fill="#e2e8f0" font-size="16" class="font">
-      <tspan fill="#fbbf24" font-weight="700">IMPORTANT:</tspan> The car name in the automation must match <tspan fill="#f8fafc" font-weight="600">'Car 1 Name'</tspan> exactly. Prefer your charger's power sensor (W/kW) for <tspan fill="#38bdf8" font-weight="700">Is Charging Sensor</tspan>!
+    <text x="64" y="33" fill="#e2e8f0" font-size="15" class="font">
+      <tspan fill="#fbbf24" font-weight="700">TIP:</tspan> Use <tspan fill="#38bdf8" font-weight="700" class="mono">ev_car1_active</tspan> for auto start/stop across all blocks. Check <tspan fill="#f8fafc" font-weight="600">'On/Off only'</tspan> for fixed-power chargers &amp; prefer a <tspan fill="#34d399" font-weight="700">W/kW sensor</tspan>!
     </text>
   </g>
 </svg>

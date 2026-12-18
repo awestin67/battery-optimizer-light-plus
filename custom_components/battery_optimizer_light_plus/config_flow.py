@@ -71,12 +71,14 @@ from .const import (
     CONF_EV_C1_TARGET_KWH,
     CONF_EV_C1_DEPART_TIME,
     CONF_EV_C1_MAX_KW,
+    CONF_EV_C1_FIXED_POWER,
     CONF_EV_C1_CABLE_CONNECTED,
     CONF_EV_C1_IS_CHARGING,
     CONF_EV_C2_NAME,
     CONF_EV_C2_TARGET_KWH,
     CONF_EV_C2_DEPART_TIME,
     CONF_EV_C2_MAX_KW,
+    CONF_EV_C2_FIXED_POWER,
     CONF_EV_C2_CABLE_CONNECTED,
     CONF_EV_C2_IS_CHARGING,
     DEFAULT_KOSTAL_PORT,
@@ -872,6 +874,7 @@ class BatteryOptimizerLightOptionsFlow(config_entries.OptionsFlow):
             _opt(CONF_EV_C1_TARGET_KWH, get_default(CONF_EV_C1_TARGET_KWH)): EntitySelector(EntitySelectorConfig(domain="input_number")),
             _opt(CONF_EV_C1_DEPART_TIME, get_default(CONF_EV_C1_DEPART_TIME)): EntitySelector(EntitySelectorConfig(domain="input_datetime")),
             _opt(CONF_EV_C1_MAX_KW, get_default(CONF_EV_C1_MAX_KW)): EntitySelector(EntitySelectorConfig(domain="input_number")),
+            vol.Optional(CONF_EV_C1_FIXED_POWER, default=bool(get_default(CONF_EV_C1_FIXED_POWER, False))): bool,
             _opt(CONF_EV_C1_CABLE_CONNECTED, get_default(CONF_EV_C1_CABLE_CONNECTED)): EntitySelector(
                 EntitySelectorConfig(domain=["binary_sensor", "sensor", "input_boolean"])
             ),
@@ -884,6 +887,7 @@ class BatteryOptimizerLightOptionsFlow(config_entries.OptionsFlow):
             _opt(CONF_EV_C2_TARGET_KWH, get_default(CONF_EV_C2_TARGET_KWH)): EntitySelector(EntitySelectorConfig(domain="input_number")),
             _opt(CONF_EV_C2_DEPART_TIME, get_default(CONF_EV_C2_DEPART_TIME)): EntitySelector(EntitySelectorConfig(domain="input_datetime")),
             _opt(CONF_EV_C2_MAX_KW, get_default(CONF_EV_C2_MAX_KW)): EntitySelector(EntitySelectorConfig(domain="input_number")),
+            vol.Optional(CONF_EV_C2_FIXED_POWER, default=bool(get_default(CONF_EV_C2_FIXED_POWER, False))): bool,
             _opt(CONF_EV_C2_CABLE_CONNECTED, get_default(CONF_EV_C2_CABLE_CONNECTED)): EntitySelector(
                 EntitySelectorConfig(domain=["binary_sensor", "sensor", "input_boolean"])
             ),

@@ -67,7 +67,7 @@ Om du väljer din laddbox **effektsensor (W eller kW)** istället för en enkel 
 
 För dig som har varierande körmönster och vill att molnet ska beräkna det billigaste möjliga laddschemat dynamiskt varje dygn så fort kabeln sätts i. Stöder upp till två bilar samtidigt.
 
-![Dynamisk Elbilsladdning (V2 i Home Assistant) – Konfigurationsöversikt](dynamisk_elbilsladdning_v2_guide.jpg)
+![Dynamisk Elbilsladdning (V2 i Home Assistant) – Konfigurationsöversikt](dynamisk_elbilsladdning_v2_guide.svg)
 
 ### Steg-för-steg Guide (1 eller 2 bilar)
 
@@ -81,6 +81,7 @@ Skapa följande Helpers i Home Assistant (*Inställningar -> Enheter och tjänst
 1. Gå till *Inställningar -> Enheter och tjänster*.
 2. Klicka på **Konfigurera** på Battery Optimizer Light Plus.
 3. Välj dina skapade Helpers från rullistorna för **Bil 1**. Ange även:
+   - **Endast Av/På – fast maxeffekt (`ev_c1_fixed_power`):** Kryssa i denna om din laddbox eller bilstyrning bara kan slås på eller av på full effekt (t.ex. enklare GARO-boxar eller styrning via bil-API utan steglös strömreglering). Planeraren schemalägger då alltid hela full-effektsblock utan del-effektskvartar, undviker onödigt kontaktor-klapprande och **turordnar automatiskt två bilar** så att huvudsäkringen inte överbelastas.
    - **Kabel Ansluten Sensor (`cable_connected`):** En sensor (`binary_sensor` eller `sensor`) från antingen din **laddbox** eller **bilens integration** i Home Assistant som visar när laddkabeln sitter i (t.ex. `on`, `connected`, `plugged_in`, `EV Connected` eller `Waiting for EV`).
    - **Laddar Sensor (`is_charging`):** En `binary_sensor`, `sensor` (status eller effekt i W > 0) eller `switch` från laddboxen eller bilintegrationen som visar när bilen faktiskt drar ström (t.ex. `on`, `charging`, `boosting` eller `> 0 W`).
 4. *(Har du en andra bil?)* Fyll i motsvarande rullistor för **Bil 2** längre ner på samma sida.
@@ -93,84 +94,189 @@ Skapa följande Helpers i Home Assistant (*Inställningar -> Enheter och tjänst
 
 #### Steg 3: Så här fungerar det i praktiken
 1. **Du pluggar i kabeln:** Din `cable_connected`-sensor slår om till `on` (fungerar även direkt om kabeln redan sitter i när du sparar inställningarna eller startar om Home Assistant).
-2. **Schemat skapas (och uppdateras automatiskt):** Integrationen läser av dina Helpers och beräknar den billigaste tidslinjen. Om du ändrar mål-kWh, avresetid eller maxeffekt medan bilen är inkopplad räknas schemat automatiskt om efter några sekunder! Om du pluggar in båda bilarna skapas ett optimerat körschema för båda samtidigt.
+2. **Schemat skapas (och uppdateras automatiskt):** Integrationen läser av dina Helpers och beräknar den billigaste tidslinjen. Om du ändrar mål-kWh, avresetid eller maxeffekt medan bilen är inkopplad räknas schemat automatiskt om efter några sekunder! Om du pluggar in båda bilarna skapas ett samoptimerat körschema som respekterar din huvudsäkring i webbappen.
 3. **Laddar så mycket som hinns med ("Best Effort"):** Om du kopplar in bilen sent eller begär fler kWh än vad som fysiskt hinner laddas före avresetiden (med hänsyn till bilens maxeffekt och huvudsäkringen), avbryts inte planeringen – istället schemalägger optimeraren maximal möjlig laddning under all tillgänglig tid fram till avresa.
-4. **Data exponeras:** Det dynamiska V2-schemat sparas i sensorn `sensor.optimizer_light_ev_schedule` (attributet `schedules` innehåller start- och stopptider för dina bilar) och synkas även löpande från molnet. *(Observera att fasta veckoscheman från Alternativ 1 i webbappen hanteras helt internt av molnet och visas inte i denna sensor).*
+4. **Data & styr-sensorer exponeras automatiskt:**
+   - **Färdiga binärsensorer för automationer:** Integrationen skapar automatiskt `binary_sensor.optimizer_light_ev_car1_active` (och `..._ev_car2_active` för Bil 2). Den blir automatiskt `on` under **varje** planerat laddblock och `off` i pauserna mellan blocken samt när schemat är klart – och exponerar attributen `car_name`, `target_kw`, `current_start`, `current_end`, `next_start`, `next_end` och `is_preliminary`.
+   - **Komplett tidslinje:** Hela V2-schemat sparas i `sensor.optimizer_light_ev_schedule` (attributet `schedules`) och synkas löpande från molnet. *(Observera att fasta veckoscheman från Alternativ 1 i webbappen hanteras helt internt av molnet och visas inte i denna sensor).*
 
-#### Steg 4: Din Automation (Exempel)
-Skapa en automation i Home Assistant för respektive bil. Använd `Template` i din trigger för att trigga på starttiden, och passa även på att ställa in laddboxens effekt (`charge_kw`) till det värde som molnet har räknat ut är optimalt!
+#### Steg 4: Din Automation (Start & Stopp för alla delblock)
+Skapa en automation i Home Assistant per bil som lyssnar på `binary_sensor.optimizer_light_ev_car1_active` (respektive `car2_active`). Eftersom binärsensorn själv växlar mellan `on` och `off` vid exakt varje delblocks start och stopp slipper du krångliga tidsmallar och får automatiskt både **start och stopp** mellan nattens billigaste perioder.
 
-> **Tips om du styr via bilens integration (eller saknar effektstyrning på laddboxen):**
-> * Om din laddbox kör med fast effekt (t.ex. 11 kW) och inte har någon `number`-entitet för effektstyrning i Home Assistant kan du **ta bort steg 1 (`service: number.set_value`)** i `action:` nedan.
-> * Du kan även starta/stoppa laddningen direkt mot **bilens integration** istället för laddboxen (t.ex. `switch.turn_on` på `switch.<skoda>_charging` eller `button.press` på `button.<renault>_start_charging`).
+> **Tips:** Gå till *Automationer -> Skapa ny automation -> Klicka på de tre prickarna uppe till höger och välj "Redigera som YAML"*. Klistra sedan in den variant nedan som passar din laddbox. (Du kan även bygga Variant A helt grafiskt utan YAML!)
 
-> **Tips:** Gå till *Automationer -> Skapa ny automation -> Klicka på de tre prickarna uppe till höger och välj "Redigera som YAML"*. Klistra sedan in koden nedan.
-
-I templaten nedan anger du **samma namn för bilen** som du skrev in när du konfigurerade integrationen:
+##### Variant A: Enkel Av/På-laddbox eller bilstyrning (t.ex. GARO, MyŠkoda, Renault)
+Kryssa först i **Endast Av/På – fast maxeffekt** för bilen under *Konfigurera*. Ingen `number.set_value` behövs:
 
 ```yaml
-# ==========================================
-# AUTOMATION 1: Starta laddbox (Bil 1)
-# ==========================================
-alias: "EV: Starta laddning Bil 1"
+alias: "EV: Styr laddning Av/På (Bil 1)"
+mode: single
 trigger:
-  - platform: template
-    value_template: >-
-      {% set car_name = 'Min första bil' %}  # Byt ut mot exakt det namn du gav bilen i integrationen
-      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
-      {% if schedules and car_name in schedules and schedules[car_name]|length > 0 %}
-        {% set start_time = as_timestamp(schedules[car_name][0]['start']) %}
-        {{ now().timestamp() >= start_time }}
-      {% else %}
-        false
-      {% endif %}
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "on"
+    id: start
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "off"
+    id: stop
 action:
-  # 1. Ställ in laddboxens effekt baserat på molnets optimering
-  - service: number.set_value
-    target:
-      # Byt ut mot din laddbox entitet för strömgräns (t.ex. number.easee_dynamic_circuit_limit eller Zaptecs motsvarighet)
-      entity_id: number.din_laddbox_effekt_car1
-    data:
-      value: >-
-        {% set car_name = 'Min första bil' %}
-        {{ state_attr('sensor.optimizer_light_ev_schedule', 'schedules')[car_name][0]['charge_kw'] }}
-  # 2. Slå på strömmen
-  - service: switch.turn_on
-    target:
-      # Byt ut mot din laddbox entitet för start/stopp (t.ex. switch.easee_is_enabled eller liknande strömbrytare)
-      entity_id: switch.din_laddbox_car1
-
-# ==========================================
-# AUTOMATION 2: Starta laddbox (Bil 2)
-# ==========================================
-alias: "EV: Starta laddning Bil 2"
-trigger:
-  - platform: template
-    value_template: >-
-      {% set car_name = 'Min andra bil' %}  # Byt ut mot exakt det namn du gav bilen i integrationen
-      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
-      {% if schedules and car_name in schedules and schedules[car_name]|length > 0 %}
-        {% set start_time = as_timestamp(schedules[car_name][0]['start']) %}
-        {{ now().timestamp() >= start_time }}
-      {% else %}
-        false
-      {% endif %}
-action:
-  # 1. Ställ in laddboxens effekt
-  - service: number.set_value
-    target:
-      # Byt ut mot entiteten för laddbox nummer 2
-      entity_id: number.din_laddbox_effekt_car2
-    data:
-      value: >-
-        {% set car_name = 'Min andra bil' %}
-        {{ state_attr('sensor.optimizer_light_ev_schedule', 'schedules')[car_name][0]['charge_kw'] }}
-  # 2. Slå på strömmen
-  - service: switch.turn_on
-    target:
-      # Byt ut mot start-entiteten för laddbox nummer 2
-      entity_id: switch.din_laddbox_car2
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: start
+        sequence:
+          # Byt till din laddbox-switch eller bilens laddnings-switch
+          # (t.ex. switch.<skoda>_charging, eller button.press för button.<renault>_start_charging)
+          - service: switch.turn_on
+            target:
+              entity_id: switch.din_laddbox_car1
+      - conditions:
+          - condition: trigger
+            id: stop
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.din_laddbox_car1
 ```
+
+##### Variant B: Laddbox med dynamisk effektstyrning (t.ex. Easee, Zaptec)
+Lämna **Endast Av/På** urkryssad om din laddbox kan reglera laddeffekten steglöst. Automationen uppdaterar effekten automatiskt när `target_kw` ändras mellan blocken och stänger av i pauserna:
+
+```yaml
+alias: "EV: Styr laddning med dynamisk effekt (Bil 1)"
+mode: restart
+trigger:
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "on"
+    id: start_or_adjust
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    attribute: target_kw
+    id: start_or_adjust
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "off"
+    id: stop
+action:
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.optimizer_light_ev_car1_active
+            state: "on"
+        sequence:
+          # 1. Ställ in laddboxens effekt baserat på molnets optimering
+          # (Om din box tar Ampere istället för kW på 3-fas: dela target_kw med 0.69)
+          - service: number.set_value
+            target:
+              entity_id: number.din_laddbox_effekt_car1
+            data:
+              value: "{{ state_attr('binary_sensor.optimizer_light_ev_car1_active', 'target_kw') | float(0) }}"
+          # 2. Slå på laddningen
+          - service: switch.turn_on
+            target:
+              entity_id: switch.din_laddbox_car1
+      - conditions:
+          - condition: trigger
+            id: stop
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.din_laddbox_car1
+```
+
+*(För **Bil 2** skapar du en identisk automation men byter `binary_sensor.optimizer_light_ev_car1_active` mot `binary_sensor.optimizer_light_ev_car2_active` och pekar på din andra laddbox/bil.)*
+
+> **Bakåtkompatibilitet (`sensor.optimizer_light_ev_schedule`):** Har du redan satt upp en automation enligt den tidigare modellen som läser `sensor.optimizer_light_ev_schedule` så **fortsätter den att fungera precis som förut** – sensorn och attributet `schedules` är helt oförändrade. Vi rekommenderar på sikt att byta till `binary_sensor.optimizer_light_ev_car1_active` / `car2_active` ovan eftersom den är enklare och sköter alla delblock automatiskt, men om du vill behålla din `ev_schedule`-baserade automation (eller parsa råschemat själv) finns en förbättrad variant nedan som nu även hanterar flera delblock, pauser och effektändringar.
+
+<details>
+<summary>Alternativ för befintliga / avancerade användare: Förbättrad automation via <code>sensor.optimizer_light_ev_schedule</code></summary>
+
+Till skillnad från det äldre exemplet (som bara läste första blocket `schedules[car_name][0]`) loopar denna version över **alla** planerade delblock, stoppar laddningen automatiskt i pauser mellan block och uppdaterar `charge_kw` vid effektändringar:
+
+```yaml
+alias: "EV: Styr laddning via ev_schedule (Bil 1)"
+mode: queued
+trigger_variables:
+  car_name: "Min första bil"  # Byt ut mot exakt det namn du gav bilen i integrationen
+trigger:
+  - platform: template
+    id: start
+    value_template: >-
+      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
+      {% set ns = namespace(active=false) %}
+      {% if schedules is mapping and car_name in schedules and schedules[car_name] is iterable and schedules[car_name] is not string %}
+        {% set now_ts = now().timestamp() %}
+        {% for slot in schedules[car_name] %}
+          {% set s = as_timestamp(slot.start, 0) %}
+          {% set e = as_timestamp(slot.end, 0) %}
+          {% if s > 0 and e > 0 and now_ts >= s and now_ts < e %}
+            {% set ns.active = true %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {{ ns.active }}
+  - platform: template
+    id: stop
+    value_template: >-
+      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
+      {% set ns = namespace(active=false) %}
+      {% if schedules is mapping and car_name in schedules and schedules[car_name] is iterable and schedules[car_name] is not string %}
+        {% set now_ts = now().timestamp() %}
+        {% for slot in schedules[car_name] %}
+          {% set s = as_timestamp(slot.start, 0) %}
+          {% set e = as_timestamp(slot.end, 0) %}
+          {% if s > 0 and e > 0 and now_ts >= s and now_ts < e %}
+            {% set ns.active = true %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {{ not ns.active }}
+  - platform: time_pattern
+    minutes: "/15"
+    id: adjust
+variables:
+  active_kw: >-
+    {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
+    {% set ns = namespace(kw=0.0) %}
+    {% if schedules is mapping and car_name in schedules and schedules[car_name] is iterable and schedules[car_name] is not string %}
+      {% set now_ts = now().timestamp() %}
+      {% for slot in schedules[car_name] %}
+        {% set s = as_timestamp(slot.start, 0) %}
+        {% set e = as_timestamp(slot.end, 0) %}
+        {% if s > 0 and e > 0 and now_ts >= s and now_ts < e %}
+          {% set ns.kw = slot.charge_kw | float(0) %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {{ ns.kw }}
+action:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ active_kw | float(0) > 0 }}"
+        sequence:
+          # 1. Ställ in laddboxens effekt baserat på aktuellt delblock (ta bort steget för ren Av/På-box)
+          - service: number.set_value
+            target:
+              entity_id: number.din_laddbox_effekt_car1
+            data:
+              value: "{{ active_kw | float(0) }}"
+          # 2. Slå på laddningen
+          - service: switch.turn_on
+            target:
+              entity_id: switch.din_laddbox_car1
+      - conditions:
+          - condition: trigger
+            id: stop
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.din_laddbox_car1
+```
+
+</details>
 
 #### Steg 5: Visa laddschemat som en tabell i Home Assistant Dashboard
 För att se dina planerade laddtider direkt i Home Assistant kan du lägga till ett inbyggt **Markdown-kort** (kräver inga externa tillägg) i din Dashboard:

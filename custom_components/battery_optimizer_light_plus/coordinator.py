@@ -985,15 +985,17 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
             CONF_EV_C1_TARGET_KWH,
             CONF_EV_C1_DEPART_TIME,
             CONF_EV_C1_MAX_KW,
+            CONF_EV_C1_FIXED_POWER,
             CONF_EV_C2_NAME,
             CONF_EV_C2_TARGET_KWH,
             CONF_EV_C2_DEPART_TIME,
             CONF_EV_C2_MAX_KW,
+            CONF_EV_C2_FIXED_POWER,
         )
 
         cars_payload = []
 
-        def build_car_payload(cid, name_key, target_key, depart_key, max_kw_key):
+        def build_car_payload(cid, name_key, target_key, depart_key, max_kw_key, fixed_power_key):
             target = self.hass.states.get(self.config.get(target_key, ""))
             depart = self.hass.states.get(self.config.get(depart_key, ""))
             max_kw = self.hass.states.get(self.config.get(max_kw_key, ""))
@@ -1009,7 +1011,8 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                         "id": cname,
                         "target_kwh": float(target.state),
                         "departure_time": raw_dep[:5], # Cloud expects HH:MM
-                        "max_charge_kw": float(max_kw.state)
+                        "max_charge_kw": float(max_kw.state),
+                        "fixed_power": bool(self.config.get(fixed_power_key, False)),
                     }
                 except ValueError:
                     pass
@@ -1018,7 +1021,12 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
         requested_cars = []
         if car_id in ("car1", "all"):
             c1 = build_car_payload(
-                "1", CONF_EV_C1_NAME, CONF_EV_C1_TARGET_KWH, CONF_EV_C1_DEPART_TIME, CONF_EV_C1_MAX_KW
+                "1",
+                CONF_EV_C1_NAME,
+                CONF_EV_C1_TARGET_KWH,
+                CONF_EV_C1_DEPART_TIME,
+                CONF_EV_C1_MAX_KW,
+                CONF_EV_C1_FIXED_POWER,
             )
             if c1:
                 cars_payload.append(c1)
@@ -1026,7 +1034,12 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
 
         if car_id in ("car2", "all"):
             c2 = build_car_payload(
-                "2", CONF_EV_C2_NAME, CONF_EV_C2_TARGET_KWH, CONF_EV_C2_DEPART_TIME, CONF_EV_C2_MAX_KW
+                "2",
+                CONF_EV_C2_NAME,
+                CONF_EV_C2_TARGET_KWH,
+                CONF_EV_C2_DEPART_TIME,
+                CONF_EV_C2_MAX_KW,
+                CONF_EV_C2_FIXED_POWER,
             )
             if c2:
                 cars_payload.append(c2)

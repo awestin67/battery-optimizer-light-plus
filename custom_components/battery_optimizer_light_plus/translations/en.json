@@ -179,6 +179,7 @@
                     "ev_c1_target_kwh": "Target kWh (Car 1)",
                     "ev_c1_depart_time": "Departure Time (Car 1)",
                     "ev_c1_max_kw": "Max Charge Rate kW (Car 1)",
+                    "ev_c1_fixed_power": "On/Off only – fixed max power (Car 1)",
                     "ev_c1_switch": "Charger Switch (Car 1)",
                     "ev_c1_cable_connected": "Cable Connected Sensor (Car 1)",
                     "ev_c1_is_charging": "Is Charging Sensor (Car 1)",
@@ -186,6 +187,7 @@
                     "ev_c2_target_kwh": "Target kWh (Car 2)",
                     "ev_c2_depart_time": "Departure Time (Car 2)",
                     "ev_c2_max_kw": "Max Charge Rate kW (Car 2)",
+                    "ev_c2_fixed_power": "On/Off only – fixed max power (Car 2)",
                     "ev_c2_switch": "Charger Switch (Car 2)",
                     "ev_c2_cable_connected": "Cable Connected Sensor (Car 2)",
                     "ev_c2_is_charging": "Is Charging Sensor (Car 2)"
@@ -217,6 +219,7 @@
                     "ev_c1_target_kwh": "Input Number for how much energy to charge (kWh).",
                     "ev_c1_depart_time": "Input Datetime (time only) when the car should be ready.",
                     "ev_c1_max_kw": "Input Number for max charging power in kW.",
+                    "ev_c1_fixed_power": "Enable if your charger or car integration only supports On/Off at full power (e.g. basic GARO or vehicle API). The planner will schedule whole full-power blocks without partial-power quarters and sequence multiple EVs within your main fuse.",
                     "ev_c1_switch": "The Switch entity to turn the charger on/off.",
                     "ev_c1_cable_connected": "Sensor from charger or car showing when the cable is connected (e.g. 'on' or 'connected', triggers schedule generation).",
                     "ev_c1_is_charging": "Select your charger's power sensor (W/kW) for house support, or an on/off sensor showing when Car 1 is charging.",
@@ -224,6 +227,7 @@
                     "ev_c2_target_kwh": "Input Number for how much energy to charge (kWh).",
                     "ev_c2_depart_time": "Input Datetime (time only) when the car should be ready.",
                     "ev_c2_max_kw": "Input Number for max charging power in kW.",
+                    "ev_c2_fixed_power": "Enable if your charger or car integration only supports On/Off at full power (e.g. basic GARO or vehicle API). The planner will schedule whole full-power blocks without partial-power quarters and sequence multiple EVs within your main fuse.",
                     "ev_c2_switch": "The Switch entity to turn the charger on/off.",
                     "ev_c2_cable_connected": "Sensor from charger or car showing when the cable is connected (e.g. 'on' or 'connected', triggers schedule generation).",
                     "ev_c2_is_charging": "Select your charger's power sensor (W/kW) for house support, or an on/off sensor showing when Car 2 is charging."
@@ -259,6 +263,12 @@
             },
             "sonnen_connection": {
                 "name": "Sonnen API Connection"
+            },
+            "ev_car1_active": {
+                "name": "EV Car 1 Charging Window Active"
+            },
+            "ev_car2_active": {
+                "name": "EV Car 2 Charging Window Active"
             }
         },
         "sensor": {

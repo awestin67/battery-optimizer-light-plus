@@ -1081,6 +1081,74 @@ async def test_ev_replan_case_insensitive_key_and_clear_updates_preliminary_with
         coordinator.async_set_updated_data.assert_called_once()
 
 
+async def test_options_flow_and_plan_payload_include_fixed_power(mock_hass_instance):
+    """Verifierar att fixed_power finns i OptionsFlow och skickas per bil i POST /api/ev/plan."""
+    from custom_components.battery_optimizer_light_plus.const import (
+        CONF_EV_C1_FIXED_POWER,
+        CONF_EV_C2_FIXED_POWER,
+        CONF_EV_C2_NAME,
+        CONF_EV_C2_TARGET_KWH,
+    )
+    from custom_components.battery_optimizer_light_plus.coordinator import BatteryOptimizerLightCoordinator
+
+    # 1. OptionsFlow exponerar fixed_power för Bil 1 och Bil 2
+    config_entry = MagicMock()
+    config_entry.options = {}
+    config_entry.data = {}
+    flow = BatteryOptimizerLightOptionsFlow()
+    flow.config_entry = config_entry
+    flow.hass = mock_hass_instance
+    result = await flow.async_step_init()
+    schema_keys = [str(k) for k in result["data_schema"].schema.keys()]
+    assert any(CONF_EV_C1_FIXED_POWER in k for k in schema_keys)
+    assert any(CONF_EV_C2_FIXED_POWER in k for k in schema_keys)
+
+    # 2. Coordinator skickar fixed_power=True för Bil 1 (GARO) och False (default) för Bil 2
+    config = {
+        "api_url": "http://test-api",
+        "api_key": "123",
+        CONF_EV_C1_NAME: "Gladys R5",
+        CONF_EV_C1_TARGET_KWH: "input_number.t1",
+        "ev_c1_depart_time": "input_datetime.d1",
+        "ev_c1_max_kw": "input_number.m1",
+        CONF_EV_C1_FIXED_POWER: True,
+        CONF_EV_C2_NAME: "Skoda",
+        CONF_EV_C2_TARGET_KWH: "input_number.t2",
+        "ev_c2_depart_time": "input_datetime.d2",
+        "ev_c2_max_kw": "input_number.m2",
+    }
+    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, config)
+    mock_hass_instance.states.get.side_effect = lambda entity_id: MagicMock(
+        state={
+            "input_number.t1": "33.0",
+            "input_datetime.d1": "07:15:00",
+            "input_number.m1": "11.0",
+            "input_number.t2": "20.0",
+            "input_datetime.d2": "07:30:00",
+            "input_number.m2": "11.0",
+        }.get(entity_id, "unknown")
+    )
+
+    patch_session = "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession"
+    with patch(patch_session) as mock_get_session:
+        mock_session = MagicMock()
+        mock_response = AsyncMock()
+        mock_response.status = 200
+        mock_response.json = AsyncMock(return_value={"schedules": {}, "is_preliminary": False})
+        mock_session.post.return_value.__aenter__.return_value = mock_response
+        mock_get_session.return_value = mock_session
+
+        await coordinator.async_plan_ev_charging("all")
+        _, kwargs = mock_session.post.call_args
+        cars = kwargs["json"]["cars"]
+        assert len(cars) == 2
+        assert cars[0]["id"] == "Gladys R5"
+        assert cars[0]["fixed_power"] is True
+        assert cars[1]["id"] == "Skoda"
+        assert cars[1]["fixed_power"] is False
+
+
+
 
 
 

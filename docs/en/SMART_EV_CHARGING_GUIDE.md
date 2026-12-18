@@ -81,6 +81,7 @@ Create the following Helpers in Home Assistant (*Settings → Devices & Services
 1. Go to *Settings → Devices & Services*.
 2. Click **Configure** on Battery Optimizer Light Plus.
 3. Select your Helpers from the dropdowns for **Car 1**. Also configure:
+   - **On/Off only – fixed max power (`ev_c1_fixed_power`):** Check this if your charger or vehicle control only supports On/Off at full power (e.g., basic GARO wallboxes or vehicle APIs without dynamic amperage throttling). The planner will then schedule whole full-power blocks without partial-power quarters, avoid short-cycling relay chatter, and **automatically sequence two cars** so your main fuse is never overloaded.
    - **Cable Connected Sensor (`cable_connected`):** A `binary_sensor` or `sensor` from either your **EV charger** or your **car's integration** in Home Assistant showing when the cable is plugged in (e.g., `on`, `connected`, `plugged_in`, `EV Connected`, or `Waiting for EV`).
    - **Is Charging Sensor (`is_charging`):** A `binary_sensor`, `sensor` (status or power in W > 0), or `switch` from the charger or car integration showing when the car is actively drawing power (e.g., `on`, `charging`, `boosting`, or `> 0 W`).
 4. *(Have a second car?)* Fill in the corresponding dropdowns for **Car 2** further down on the same page.
@@ -93,84 +94,189 @@ Create the following Helpers in Home Assistant (*Settings → Devices & Services
 
 #### Step 3: How It Works in Practice
 1. **You plug in the cable:** Your `cable_connected` sensor turns `on` (also works immediately if the cable is already plugged in when you save settings or restart Home Assistant).
-2. **Schedule is created (and updated automatically):** The integration reads your Helpers and calculates the cheapest charging timeline. If you change target kWh, departure time, or max kW while the car is plugged in, the schedule recalculates automatically after a few seconds! If you plug in both cars, a coordinated schedule is generated for both simultaneously.
+2. **Schedule is created (and updated automatically):** The integration reads your Helpers and calculates the cheapest charging timeline. If you change target kWh, departure time, or max kW while the car is plugged in, the schedule recalculates automatically after a few seconds! If you plug in both cars, a coordinated schedule is generated that respects your main fuse configured in the web app.
 3. **Charges as much as time allows ("Best Effort"):** If you plug in late or request more kWh than can physically be delivered before departure (considering the car's max power and your main fuse), planning is not aborted – instead, the optimizer schedules maximum possible charging across all available time until departure.
-4. **Data is exposed:** The dynamic V2 schedule is stored in `sensor.optimizer_light_ev_schedule` (the `schedules` attribute contains start and end times for your cars) and is also synced continuously from the cloud. *(Note that fixed weekly schedules from Option 1 in the web app are handled internally by the cloud and are not shown in this sensor).*
+4. **Data & control sensors are exposed automatically:**
+   - **Ready-to-use binary sensors for automations:** The integration automatically creates `binary_sensor.optimizer_light_ev_car1_active` (and `..._ev_car2_active` for Car 2). It turns `on` during **every** scheduled charging block and `off` during pauses between blocks and once complete – exposing `car_name`, `target_kw`, `current_start`, `current_end`, `next_start`, `next_end`, and `is_preliminary` as attributes.
+   - **Full timeline:** The dynamic V2 schedule is stored in `sensor.optimizer_light_ev_schedule` (the `schedules` attribute) and is synced continuously from the cloud. *(Note that fixed weekly schedules from Option 1 in the web app are handled internally by the cloud and are not shown in this sensor).*
 
-#### Step 4: Your Automation (Example)
-Create an automation in Home Assistant for each car. Use a `Template` trigger to trigger at the scheduled start time, and optionally set the charger's power (`charge_kw`) to the optimal value calculated by the cloud!
+#### Step 4: Your Automation (Start & Stop Across All Scheduled Blocks)
+Create one automation per car listening to `binary_sensor.optimizer_light_ev_car1_active` (and `car2_active`). Because the binary sensor automatically switches between `on` and `off` at the exact start and end of every scheduled block, you need no complex Jinja templates and automatically get both **start and stop** between cheap periods.
 
-> **Tips if controlling via a car integration (or if your charger lacks power control):**
-> * If your charger runs at a fixed power (e.g., 11 kW) and has no `number` entity for power/current control in Home Assistant, simply **remove step 1 (`service: number.set_value`)** in the `action:` block below.
-> * You can also start/stop charging directly via your **car's integration** instead of the wallbox (e.g., `switch.turn_on` on `switch.<skoda>_charging` or `button.press` on `button.<renault>_start_charging`).
+> **Tip:** Go to *Automations → Create Automation → Click the three dots in the top-right corner and select "Edit in YAML"*. Then paste the variant below that matches your charger. (Variant A can also be created entirely in the visual UI without YAML!)
 
-> **Tip:** Go to *Automations → Create Automation → Click the three dots in the top-right corner and select "Edit in YAML"*. Then paste the code below.
-
-In the template below, enter the **exact same car name** that you configured in the integration:
+##### Variant A: Simple On/Off Charger or Vehicle Control (e.g., GARO, MyŠkoda, Renault)
+First check **On/Off only – fixed max power** for the car under *Configure*. No `number.set_value` is needed:
 
 ```yaml
-# ==========================================
-# AUTOMATION 1: Start EV Charger (Car 1)
-# ==========================================
-alias: "EV: Start Charging Car 1"
+alias: "EV: Control Charging On/Off (Car 1)"
+mode: single
 trigger:
-  - platform: template
-    value_template: >-
-      {% set car_name = 'My First Car' %}  # Replace with the exact name configured in the integration
-      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
-      {% if schedules and car_name in schedules and schedules[car_name]|length > 0 %}
-        {% set start_time = as_timestamp(schedules[car_name][0]['start']) %}
-        {{ now().timestamp() >= start_time }}
-      {% else %}
-        false
-      {% endif %}
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "on"
+    id: start
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "off"
+    id: stop
 action:
-  # 1. Set charger power based on cloud optimization
-  - service: number.set_value
-    target:
-      # Replace with your charger's power/current limit entity (e.g., number.easee_dynamic_circuit_limit)
-      entity_id: number.your_charger_power_car1
-    data:
-      value: >-
-        {% set car_name = 'My First Car' %}
-        {{ state_attr('sensor.optimizer_light_ev_schedule', 'schedules')[car_name][0]['charge_kw'] }}
-  # 2. Turn on charging
-  - service: switch.turn_on
-    target:
-      # Replace with your charger's start/stop switch entity (e.g., switch.easee_is_enabled)
-      entity_id: switch.your_charger_car1
-
-# ==========================================
-# AUTOMATION 2: Start EV Charger (Car 2)
-# ==========================================
-alias: "EV: Start Charging Car 2"
-trigger:
-  - platform: template
-    value_template: >-
-      {% set car_name = 'My Second Car' %}  # Replace with the exact name configured in the integration
-      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
-      {% if schedules and car_name in schedules and schedules[car_name]|length > 0 %}
-        {% set start_time = as_timestamp(schedules[car_name][0]['start']) %}
-        {{ now().timestamp() >= start_time }}
-      {% else %}
-        false
-      {% endif %}
-action:
-  # 1. Set charger power
-  - service: number.set_value
-    target:
-      # Replace with the power entity for charger #2
-      entity_id: number.your_charger_power_car2
-    data:
-      value: >-
-        {% set car_name = 'My Second Car' %}
-        {{ state_attr('sensor.optimizer_light_ev_schedule', 'schedules')[car_name][0]['charge_kw'] }}
-  # 2. Turn on charging
-  - service: switch.turn_on
-    target:
-      # Replace with the start/stop entity for charger #2
-      entity_id: switch.your_charger_car2
+  - choose:
+      - conditions:
+          - condition: trigger
+            id: start
+        sequence:
+          # Replace with your charger switch or car charging switch
+          # (e.g. switch.<skoda>_charging, or button.press for button.<renault>_start_charging)
+          - service: switch.turn_on
+            target:
+              entity_id: switch.your_charger_car1
+      - conditions:
+          - condition: trigger
+            id: stop
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.your_charger_car1
 ```
+
+##### Variant B: Charger with Dynamic Power Control (e.g., Easee, Zaptec)
+Leave **On/Off only** unchecked if your charger supports stepless current/power throttling. This automation automatically adjusts power whenever `target_kw` changes and stops charging during pauses:
+
+```yaml
+alias: "EV: Control Charging with Dynamic Power (Car 1)"
+mode: restart
+trigger:
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "on"
+    id: start_or_adjust
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    attribute: target_kw
+    id: start_or_adjust
+  - platform: state
+    entity_id: binary_sensor.optimizer_light_ev_car1_active
+    to: "off"
+    id: stop
+action:
+  - choose:
+      - conditions:
+          - condition: state
+            entity_id: binary_sensor.optimizer_light_ev_car1_active
+            state: "on"
+        sequence:
+          # 1. Set charger power based on cloud optimization
+          # (If your charger takes Amps on 3-phase instead of kW, divide target_kw by 0.69)
+          - service: number.set_value
+            target:
+              entity_id: number.your_charger_power_car1
+            data:
+              value: "{{ state_attr('binary_sensor.optimizer_light_ev_car1_active', 'target_kw') | float(0) }}"
+          # 2. Turn on charging
+          - service: switch.turn_on
+            target:
+              entity_id: switch.your_charger_car1
+      - conditions:
+          - condition: trigger
+            id: stop
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.your_charger_car1
+```
+
+*(For **Car 2**, create an identical automation replacing `binary_sensor.optimizer_light_ev_car1_active` with `binary_sensor.optimizer_light_ev_car2_active` and targeting your second charger/car.)*
+
+> **Backwards compatibility (`sensor.optimizer_light_ev_schedule`):** If you already have an automation following the previous model reading `sensor.optimizer_light_ev_schedule`, **it will continue to work just as before** – the sensor and its `schedules` attribute are completely unchanged. We recommend migrating to `binary_sensor.optimizer_light_ev_car1_active` / `car2_active` above over time since it is simpler and handles all blocks automatically, but if you prefer to keep reading `ev_schedule` directly, an improved version that handles multiple blocks, pauses, and power changes is available below.
+
+<details>
+<summary>Alternative for existing / advanced users: Improved automation using <code>sensor.optimizer_light_ev_schedule</code></summary>
+
+Unlike the older example (which only read the first slot `schedules[car_name][0]`), this version loops through **all** scheduled blocks, automatically stops charging during pauses between blocks, and updates `charge_kw` when power changes:
+
+```yaml
+alias: "EV: Control Charging via ev_schedule (Car 1)"
+mode: queued
+trigger_variables:
+  car_name: "My first car"  # Replace with the exact car name configured in the integration
+trigger:
+  - platform: template
+    id: start
+    value_template: >-
+      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
+      {% set ns = namespace(active=false) %}
+      {% if schedules is mapping and car_name in schedules and schedules[car_name] is iterable and schedules[car_name] is not string %}
+        {% set now_ts = now().timestamp() %}
+        {% for slot in schedules[car_name] %}
+          {% set s = as_timestamp(slot.start, 0) %}
+          {% set e = as_timestamp(slot.end, 0) %}
+          {% if s > 0 and e > 0 and now_ts >= s and now_ts < e %}
+            {% set ns.active = true %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {{ ns.active }}
+  - platform: template
+    id: stop
+    value_template: >-
+      {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
+      {% set ns = namespace(active=false) %}
+      {% if schedules is mapping and car_name in schedules and schedules[car_name] is iterable and schedules[car_name] is not string %}
+        {% set now_ts = now().timestamp() %}
+        {% for slot in schedules[car_name] %}
+          {% set s = as_timestamp(slot.start, 0) %}
+          {% set e = as_timestamp(slot.end, 0) %}
+          {% if s > 0 and e > 0 and now_ts >= s and now_ts < e %}
+            {% set ns.active = true %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {{ not ns.active }}
+  - platform: time_pattern
+    minutes: "/15"
+    id: adjust
+variables:
+  active_kw: >-
+    {% set schedules = state_attr('sensor.optimizer_light_ev_schedule', 'schedules') %}
+    {% set ns = namespace(kw=0.0) %}
+    {% if schedules is mapping and car_name in schedules and schedules[car_name] is iterable and schedules[car_name] is not string %}
+      {% set now_ts = now().timestamp() %}
+      {% for slot in schedules[car_name] %}
+        {% set s = as_timestamp(slot.start, 0) %}
+        {% set e = as_timestamp(slot.end, 0) %}
+        {% if s > 0 and e > 0 and now_ts >= s and now_ts < e %}
+          {% set ns.kw = slot.charge_kw | float(0) %}
+        {% endif %}
+      {% endfor %}
+    {% endif %}
+    {{ ns.kw }}
+action:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ active_kw | float(0) > 0 }}"
+        sequence:
+          # 1. Set charger power based on the active block (remove this step for On/Off-only chargers)
+          - service: number.set_value
+            target:
+              entity_id: number.your_charger_power_car1
+            data:
+              value: "{{ active_kw | float(0) }}"
+          # 2. Turn on charging
+          - service: switch.turn_on
+            target:
+              entity_id: switch.your_charger_car1
+      - conditions:
+          - condition: trigger
+            id: stop
+        sequence:
+          - service: switch.turn_off
+            target:
+              entity_id: switch.your_charger_car1
+```
+
+</details>
 
 #### Step 5: Display the Charging Schedule as a Table in Your Home Assistant Dashboard
 To view your planned charging windows directly in Home Assistant, add a built-in **Markdown card** (no external add-ons required) to your Dashboard:

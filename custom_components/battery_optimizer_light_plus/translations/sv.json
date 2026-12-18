@@ -179,6 +179,7 @@
                     "ev_c1_target_kwh": "Mål kWh (Bil 1)",
                     "ev_c1_depart_time": "Avresetid (Bil 1)",
                     "ev_c1_max_kw": "Max Laddhastighet kW (Bil 1)",
+                    "ev_c1_fixed_power": "Endast Av/På – fast maxeffekt (Bil 1)",
                     "ev_c1_switch": "Laddbox Switch (Bil 1)",
                     "ev_c1_cable_connected": "Kabel Ansluten Sensor (Bil 1)",
                     "ev_c1_is_charging": "Laddar Sensor (Bil 1)",
@@ -186,6 +187,7 @@
                     "ev_c2_target_kwh": "Mål kWh (Bil 2)",
                     "ev_c2_depart_time": "Avresetid (Bil 2)",
                     "ev_c2_max_kw": "Max Laddhastighet kW (Bil 2)",
+                    "ev_c2_fixed_power": "Endast Av/På – fast maxeffekt (Bil 2)",
                     "ev_c2_switch": "Laddbox Switch (Bil 2)",
                     "ev_c2_cable_connected": "Kabel Ansluten Sensor (Bil 2)",
                     "ev_c2_is_charging": "Laddar Sensor (Bil 2)"
@@ -217,6 +219,7 @@
                     "ev_c1_target_kwh": "Input Number för hur mycket energi som ska laddas (kWh).",
                     "ev_c1_depart_time": "Input Datetime (endast tid) när bilen ska vara klar.",
                     "ev_c1_max_kw": "Input Number för max laddeffekt i kW.",
+                    "ev_c1_fixed_power": "Kryssa i om laddboxen eller bilstyrningen endast stöder Av/På på full effekt (t.ex. enklare GARO eller bil-API). Planeraren schemalägger då hela full-effektsblock utan del-effektskvartar och turordnar bilar under huvudsäkringen.",
                     "ev_c1_switch": "Switch-entiteten för att slå av/på laddboxen.",
                     "ev_c1_cable_connected": "Sensor från laddbox eller bil som visar när kabeln ansluts (t.ex. 'on' eller 'connected', triggar laddplanering).",
                     "ev_c1_is_charging": "Välj laddboxens effektsensor (W/kW) för husstöd, eller en på/av-sensor som visar när Bil 1 laddar.",
@@ -224,6 +227,7 @@
                     "ev_c2_target_kwh": "Input Number för hur mycket energi som ska laddas (kWh).",
                     "ev_c2_depart_time": "Input Datetime (endast tid) när bilen ska vara klar.",
                     "ev_c2_max_kw": "Input Number för max laddeffekt i kW.",
+                    "ev_c2_fixed_power": "Kryssa i om laddboxen eller bilstyrningen endast stöder Av/På på full effekt (t.ex. enklare GARO eller bil-API). Planeraren schemalägger då hela full-effektsblock utan del-effektskvartar och turordnar bilar under huvudsäkringen.",
                     "ev_c2_switch": "Switch-entiteten för att slå av/på laddboxen.",
                     "ev_c2_cable_connected": "Sensor från laddbox eller bil som visar när kabeln ansluts (t.ex. 'on' eller 'connected', triggar laddplanering).",
                     "ev_c2_is_charging": "Välj laddboxens effektsensor (W/kW) för husstöd, eller en på/av-sensor som visar när Bil 2 laddar."
@@ -259,6 +263,12 @@
             },
             "sonnen_connection": {
                 "name": "Sonnen API Anslutning"
+            },
+            "ev_car1_active": {
+                "name": "Elbil 1 Laddfönster Aktivt"
+            },
+            "ev_car2_active": {
+                "name": "Elbil 2 Laddfönster Aktivt"
             }
         },
         "sensor": {
