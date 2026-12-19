@@ -2,111 +2,127 @@
 
 [← Back to README](../../README.md) · 🌐 English | [Svenska](../SMART_EV_CHARGING_GUIDE.md)
 
-Battery Optimizer Light offers three levels of EV charging support to optimize electricity costs while protecting your main fuse and home battery:
+Choose the level that best fits your charging habits – or combine them:
 
-* [🚗 **Scheduled EV Charging (Web App):**](#ev-planner-webapp) Schedule fixed charging windows in the web app with virtual load balancing and 60-minute auto-cancel. Zero YAML required!
-* [🚗 **Real-Time EV Protection (Basic in HA):**](#realtime-protection) Point to your EV charger in HA so the home battery stays in `HOLD` while charging (or `IDLE` during solar surplus).
-* [🚗 **Dynamic EV Charging (V2 in HA):**](#dynamic-charging-ha) Price-optimized charging for up to 2 cars based on departure time and target kWh as soon as the cable is plugged in.
+| Option | Best for... | Setup in HA |
+| :--- | :--- | :--- |
+| [1. Scheduled Charging (Web App)](#ev-planner-webapp) | Fixed weekly charging times | None (zero YAML) |
+| [2. Real-Time EV Protection](#realtime-protection) | Protecting your home battery while charging *(recommended for all)* | 1 sensor in *Configure* |
+| [3. Dynamic Charging (V2)](#dynamic-charging-ha) | Price-optimized charging for 1–2 cars when plugged in | Helpers + simple automation |
 
 ---
 
 <a id="ev-planner-webapp"></a>
-## 🚗 Option 1: Scheduled EV Charging (Web App)
+## 1. Scheduled EV Charging (Web App)
 
-If you charge your car on fixed schedules, this is the easiest option. Everything is configured visually in the web app dashboard with zero YAML.
+Easiest for fixed charging times – configured visually in the web app with zero YAML in Home Assistant.
 
-### How to set it up:
-1. Log in to the [Web Dashboard](https://battery-prod.awestinconsulting.se).
-2. Go to **Settings → EV & PeakGuard**.
-3. Under **🚗 Scheduled EV Charging**, expand your car (or click *➕ Add Schedule*):
-   * **Active Schedule:** Check to enable the schedule.
-   * **Name:** Give the car or schedule a name (e.g., *Skoda*, *Tesla*).
-   * **Weekdays:** Select which days of the week charging should occur (Monday–Sunday, multi-select supported).
-   * **Time Window:** Drag the time slider (0–24) to select start and end times (e.g., `18:00 - 24:00` or `22:00 - 06:00`). The algorithm automatically supports windows crossing midnight!
-   * **Max Charge Power (kW):** Enter the charger's/car's max power in kW (e.g., `11.0` kW).
-   * **Repeat Weekly:** Check for a recurring weekly schedule. Leave unchecked to save as a one-time charge that is automatically cleaned up after the date passes.
-   * **Pause Schedule:** A schedule can be paused temporarily without losing your settings (shown as ⏸️ *Schedule is paused*).
-   * *(Multiple cars are supported – you can maintain separate schedules for each vehicle in your household).*
+1. Log in to the [Web Dashboard](https://battery-prod.awestinconsulting.se) → **Settings → EV & PeakGuard**.
+2. Open **🚗 Scheduled EV Charging** and expand your car (or click **➕ Add Schedule**).
+3. Set weekdays, time window, and max power, enable **Active Schedule**, and save.
 
-### How the AI and optimizer work behind the scenes:
-* **Pre-buying cheap electricity:** The AI factors the expected EV load into its forecast. It pre-charges the home battery during the cheapest hours before the charging window and avoids draining the home battery right before the car plugs in.
-* **Virtual Load Balancing (Main Fuse Protection):** The optimizer automatically subtracts the house's other estimated load from the car's configured power based on your main fuse (*Settings → Solar & Property*, with a 10% safety margin). The car's allocated power in the simulation becomes `min(max_kw, max(0, fuse_kw - house_load))`. This ensures the optimization never plans for a higher total load than your main fuse can handle.
-* **No phantom load in real time:** If the car is not actually plugged in at the moment (`is_ev_charging: False` from Home Assistant), no fictional load is added in real time. Solar surplus or battery charging is never mistakenly blocked if you arrive home late.
-* **Automatic cancellation after 60 minutes:** If we are inside a scheduled window and 60 minutes have passed since the scheduled start time without the car starting to charge (`is_ev_charging: False`), the schedule is automatically cancelled for the rest of the night. This frees up the home battery so it is not locked unnecessarily for a car that is away or already full.
-* **Battery priority (HOLD while charging):** Once the car is charging, the home battery is placed in `HOLD` so its cycles are preserved for the household. If there is a direct solar surplus large enough to cover both the house and the car, the optimizer automatically switches to `IDLE` so the home battery can absorb the surplus!
+<details>
+<summary>⚙️ Schedule field reference</summary>
+
+- **Active Schedule:** Enables/disables the schedule.
+- **Name:** Name for the car/schedule (e.g., *Car 1*, *Car 2*). Multiple cars are supported.
+- **Weekdays:** Select one or more days (Monday–Sunday).
+- **Time Window (0–24):** Start and end time (e.g., `22:00 – 06:00`). Overnight windows crossing midnight are supported automatically.
+- **Max Charge Power (kW):** Car/charger max power (e.g., `11.0 kW`).
+- **Repeat Weekly:** Check for a recurring schedule; leave unchecked for a one-time charge that is auto-removed after the date passes.
+- **Pause Schedule:** Temporarily pause without losing settings (shown as `⏸️ Schedule is paused`).
+
+</details>
+
+<details>
+<summary>🧠 How the AI works behind the scenes (pre-buying, main fuse & 60-min auto-cancel)</summary>
+
+- **Pre-buying cheap electricity:** Factors expected EV load into the forecast, pre-charges the home battery during cheap hours, and avoids draining it right before charging begins.
+- **Virtual Load Balancing:** Subtracts estimated house load using your main fuse (*Settings → Solar & Property*, 10% safety margin): `min(max_kw, max(0, fuse_kw - house_load))`.
+- **No phantom load in real time:** If the car is not charging (`is_ev_charging: False` from HA), no fictional load is applied in real time, so solar surplus and battery charging are never blocked if you arrive home late.
+- **Automatic cancellation after 60 minutes:** If charging has not started within 60 minutes of the scheduled start time, the schedule is cancelled for the rest of the night and the home battery is freed up.
+- **Battery priority:** Holds the home battery in `HOLD` while charging, switching automatically to `IDLE` whenever direct solar surplus covers both house and car.
+
+</details>
 
 ---
 
 <a id="realtime-protection"></a>
-## 🚗 Option 2: Real-Time EV Protection (Basic in HA)
+## 2. Real-Time EV Protection (Basic in HA)
 
-Regardless of whether you use **Option 1** (Web App schedule) or **Option 3** (Dynamic V2 schedule), it is strongly recommended to configure your EV charger sensor in Home Assistant.
+Recommended regardless of whether you use **Option 1** or **Option 3**.
 
-### How to set it up:
 1. Go to *Settings → Devices & Services → Battery Optimizer Light Plus → Configure*.
-2. Select your charger's sensor under **EV Charging Sensor** (your charger's power meter in Watts/kW or its binary charging status sensor).
+2. Select your charger's sensor under **EV Charging Sensor** (power in W/kW or binary charging status).
 
-### How it works:
-* When the charger draws power (`> 0 W` or status `charging`/`on`), the integration detects it in real time and signals `is_ev_charging: True` to the cloud.
-* By default, the home battery is placed in `HOLD` so it never discharges into your EV.
-* If your solar panels produce more power than the house and car consume combined (`solar > house + car`), the system automatically switches to `IDLE` so the excess charges the home battery instead of being exported to the grid!
+When the car draws power (`> 0 W` or `charging`/`on`), the home battery is placed in `HOLD` so it never discharges into your EV – and automatically switches to `IDLE` when solar surplus covers both house and car (`solar > house + car`).
 
-### 🏠 House Load Support While EV Charging
+<details>
+<summary>🏠 House Load Support while EV charging (requires power sensor in W/kW)</summary>
 
-If you select your EV charger's **power sensor (W or kW)** instead of a simple on/off sensor, the home battery can continue supporting the house (and shaving peaks from e.g. an oven or heat pump) **without discharging into the EV**.
+If you pick your charger's **power sensor (W or kW)** instead of a simple on/off sensor, the home battery can continue supporting the house and shaving peaks (e.g., oven or heat pump) **without discharging into the EV**.
 
-* **1 EV charger:** Select the charger's power sensor (W/kW) under **EV Charging Sensor** *(or under Car 1 if using dynamic charging – do not select it in both places)*.
-* **2 EV chargers:** Leave **EV Charging Sensor** empty and select each charger's power sensor under **Is Charging Sensor (Car 1)** and **Is Charging Sensor (Car 2)**. *(Alternatively: create a sum template sensor in Home Assistant for both chargers and select it under EV Charging Sensor.)*
-* **No power sensor available?** A standard on/off sensor works great – the home battery will simply pause completely while the car charges. The same fallback applies automatically if you have two cars and only one reports power.
-* **Important:** Prefer a **local** power sensor that updates quickly (within 30 seconds), and do not assign two different power sensors to the same car.
+- **1 EV charger:** Select the power sensor under **EV Charging Sensor** *(or under Car 1 if using V2 – not in both places)*.
+- **2 EV chargers:** Leave **EV Charging Sensor** empty and assign each charger's power sensor under **Is Charging Sensor (Car 1)** and **Is Charging Sensor (Car 2)** *(or use a combined sum template sensor under EV Charging Sensor)*.
+- **No power sensor available?** A regular on/off sensor works great – the home battery simply pauses completely during EV charging (also applies automatically if only one of two cars reports power).
+- **Important:** Prefer a **local** power sensor updating within 30 seconds, and never assign two different power sensors to the same car.
+
+</details>
 
 ---
 
 <a id="dynamic-charging-ha"></a>
-## 🚗 Option 3: Dynamic EV Charging (V2 in HA)
+## 3. Dynamic EV Charging (V2 in HA)
 
-For drivers with varying daily needs who want the cloud to dynamically calculate the cheapest possible charging schedule as soon as the cable is plugged in. Supports up to two cars simultaneously.
+Automatically calculates the cheapest charging windows for **1 or 2 cars** whenever the cable is plugged in, respecting spot prices, departure time, and your main fuse.
 
 ![Dynamic EV Charging (V2 in Home Assistant) – Configuration Overview](dynamic_ev_charging_v2_guide.svg)
 
-### Step-by-Step Guide (1 or 2 cars)
+### Step 1: Create 3 Helpers per car
+Create these under *Settings → Devices & Services → Helpers* (for 2 cars: create two sets, e.g., `_car1` and `_car2`):
 
-#### Step 1: Create Helpers
-Create the following Helpers in Home Assistant (*Settings → Devices & Services → Helpers*) to define your charging needs. For two cars, create two sets (e.g., with suffixes `_car1` and `_car2`):
-- `input_number` for target energy in kWh (e.g., `input_number.ev_target_kwh_car1`). Range: 0–100.
-- `input_number` for the car's max charging power in kW (e.g., `input_number.ev_max_kw_car1`). Range: 0–22.
-- `input_datetime` for desired departure time (e.g., `input_datetime.ev_depart_time_car1`). Set to Time only.
+| Helper | Type | Example | Configuration |
+| :--- | :--- | :--- | :--- |
+| Target energy | `input_number` | `input_number.ev_target_kwh_car1` | Range `0–100` (kWh) |
+| Max power | `input_number` | `input_number.ev_max_kw_car1` | Range `0–22` (kW) |
+| Departure time | `input_datetime` | `input_datetime.ev_depart_time_car1` | **Time** only |
 
-#### Step 2: Connect in the Integration
-1. Go to *Settings → Devices & Services*.
-2. Click **Configure** on Battery Optimizer Light Plus.
-3. Select your Helpers from the dropdowns for **Car 1**. Also configure:
-   - **On/Off only – fixed max power (`ev_c1_fixed_power`):** Check this if your charger or vehicle control only supports On/Off at full power (e.g., basic GARO wallboxes or vehicle APIs without dynamic amperage throttling). The planner will then schedule whole full-power blocks without partial-power quarters, avoid short-cycling relay chatter, and **automatically sequence two cars** so your main fuse is never overloaded.
-   - **Cable Connected Sensor (`cable_connected`):** A `binary_sensor` or `sensor` from either your **EV charger** or your **car's integration** in Home Assistant showing when the cable is plugged in (e.g., `on`, `connected`, `plugged_in`, `EV Connected`, or `Waiting for EV`).
-   - **Is Charging Sensor (`is_charging`):** A `binary_sensor`, `sensor` (status or power in W > 0), or `switch` from the charger or car integration showing when the car is actively drawing power (e.g., `on`, `charging`, `boosting`, or `> 0 W`).
-4. *(Have a second car?)* Fill in the corresponding dropdowns for **Car 2** further down on the same page.
+### Step 2: Connect in the Integration
+Go to *Settings → Devices & Services → Battery Optimizer Light Plus → Configure* and fill in **Car 1** (and **Car 2** if needed):
 
-> **Tip – Sensors from a car integration or EV charger:**
-> If your charger lacks per-car smart sensors (e.g., older or load-balanced GARO groups), you can pull the sensors directly from your **car's integration** in Home Assistant:
-> * **MyŠkoda:** Cable connected = `binary_sensor.<car>_charger_connected`, Charging = `sensor.<car>_charging_state` (or `switch.<car>_charging`).
-> * **Renault:** Cable connected = `binary_sensor.<car>_plugged_in`, Charging = `binary_sensor.<car>_charging`.
-> * **myenergi Zappi:** Select `sensor.myenergi_zappi_<serial>_plug_status` (*Plug status*).
+- **Helpers:** Select the three helpers from Step 1 and give the car a name.
+- **On/Off only – fixed max power (`ev_c1_fixed_power`):** Check if your charger/vehicle cannot throttle power steplessly.
+- **Cable Connected (`cable_connected`):** Sensor (`binary_sensor`/`sensor`) showing when the cable is plugged in (e.g., `on`, `connected`, `plugged_in`, `EV Connected`).
+- **Is Charging (`is_charging`):** Sensor (`binary_sensor`/`sensor`/`switch`) showing active charging (`on`, `charging`, `boosting`, or `> 0 W`).
 
-#### Step 3: How It Works in Practice
-1. **You plug in the cable:** Your `cable_connected` sensor turns `on` (also works immediately if the cable is already plugged in when you save settings or restart Home Assistant).
-2. **Schedule is created (and updated automatically):** The integration reads your Helpers and calculates the cheapest charging timeline. If you change target kWh, departure time, or max kW while the car is plugged in, the schedule recalculates automatically after a few seconds! If you plug in both cars, a coordinated schedule is generated that respects your main fuse configured in the web app.
-3. **Charges as much as time allows ("Best Effort"):** If you plug in late or request more kWh than can physically be delivered before departure (considering the car's max power and your main fuse), planning is not aborted – instead, the optimizer schedules maximum possible charging across all available time until departure.
-4. **Data & control sensors are exposed automatically:**
-   - **Ready-to-use binary sensors for automations:** The integration automatically creates `binary_sensor.optimizer_light_ev_car1_active` (and `..._ev_car2_active` for Car 2). It turns `on` during **every** scheduled charging block and `off` during pauses between blocks and once complete – exposing `car_name`, `target_kw`, `current_start`, `current_end`, `next_start`, `next_end`, and `is_preliminary` as attributes.
-   - **Full timeline:** The dynamic V2 schedule is stored in `sensor.optimizer_light_ev_schedule` (the `schedules` attribute) and is synced continuously from the cloud. *(Note that fixed weekly schedules from Option 1 in the web app are handled internally by the cloud and are not shown in this sensor).*
+<details>
+<summary>ℹ️ When should I check "On/Off only – fixed max power"?</summary>
 
-#### Step 4: Your Automation (Start & Stop Across All Scheduled Blocks)
-Create one automation per car listening to `binary_sensor.optimizer_light_ev_car1_active` (and `car2_active`). Because the binary sensor automatically switches between `on` and `off` at the exact start and end of every scheduled block, you need no complex Jinja templates and automatically get both **start and stop** between cheap periods.
+Check this if your charger or vehicle control only supports On/Off at full power (without stepless current control). The planner will:
+- schedule full-power blocks without partial-power quarters,
+- avoid unnecessary relay short-cycling, and
+- **automatically sequence two cars** so your main fuse is never overloaded.
 
-> **Tip:** Go to *Automations → Create Automation → Click the three dots in the top-right corner and select "Edit in YAML"*. Then paste the variant below that matches your charger. (Variant A can also be created entirely in the visual UI without YAML!)
+Leave unchecked if your charger supports dynamic power/current control.
 
-##### Variant A: Simple On/Off Charger or Vehicle Control (e.g., GARO, MyŠkoda, Renault)
-First check **On/Off only – fixed max power** for the car under *Configure*. No `number.set_value` is needed:
+</details>
+
+<details>
+<summary>💡 Tip: Using sensors from your car's integration instead of the charger</summary>
+
+If your charger lacks per-car smart sensors (e.g., older or load-balanced charger groups), you can pull `cable_connected` and `is_charging` directly from your **car's integration** in Home Assistant – such as a `binary_sensor`/`sensor` for cable connection and the car's charging status or charging `switch`.
+
+</details>
+
+### Step 3: Create Automation (Start & Stop)
+The integration automatically creates `binary_sensor.optimizer_light_ev_car1_active` (and `..._ev_car2_active` for Car 2). It turns `on` during every scheduled charging block and `off` during pauses/when finished.
+
+Go to *Automations → Create Automation → ⋮ → Edit in YAML* and pick the variant matching your charger *(for **Car 2**: replace `car1_active` with `car2_active` and target your second charger)*:
+
+<details>
+<summary>📋 Variant A: Simple On/Off Charger or Vehicle Control</summary>
+
+First enable **On/Off only – fixed max power** under *Configure*. *(Can also be built completely in the visual UI without YAML!)*
 
 ```yaml
 alias: "EV: Control Charging On/Off (Car 1)"
@@ -126,8 +142,7 @@ action:
           - condition: trigger
             id: start
         sequence:
-          # Replace with your charger switch or car charging switch
-          # (e.g. switch.<skoda>_charging, or button.press for button.<renault>_start_charging)
+          # Replace with your charger switch or car charging switch (or button.press)
           - service: switch.turn_on
             target:
               entity_id: switch.your_charger_car1
@@ -140,8 +155,12 @@ action:
               entity_id: switch.your_charger_car1
 ```
 
-##### Variant B: Charger with Dynamic Power Control (e.g., Easee, Zaptec)
-Leave **On/Off only** unchecked if your charger supports stepless current/power throttling. This automation automatically adjusts power whenever `target_kw` changes and stops charging during pauses:
+</details>
+
+<details>
+<summary>📋 Variant B: Charger with Dynamic Power Control</summary>
+
+Leave **On/Off only** unchecked under *Configure*. Power adjusts automatically via the `target_kw` attribute:
 
 ```yaml
 alias: "EV: Control Charging with Dynamic Power (Car 1)"
@@ -166,8 +185,7 @@ action:
             entity_id: binary_sensor.optimizer_light_ev_car1_active
             state: "on"
         sequence:
-          # 1. Set charger power based on cloud optimization
-          # (If your charger takes Amps on 3-phase instead of kW, divide target_kw by 0.69)
+          # 1. Set charger power (for Amps on 3-phase: divide target_kw by 0.69)
           - service: number.set_value
             target:
               entity_id: number.your_charger_power_car1
@@ -186,14 +204,12 @@ action:
               entity_id: switch.your_charger_car1
 ```
 
-*(For **Car 2**, create an identical automation replacing `binary_sensor.optimizer_light_ev_car1_active` with `binary_sensor.optimizer_light_ev_car2_active` and targeting your second charger/car.)*
-
-> **Backwards compatibility (`sensor.optimizer_light_ev_schedule`):** If you already have an automation following the previous model reading `sensor.optimizer_light_ev_schedule`, **it will continue to work just as before** – the sensor and its `schedules` attribute are completely unchanged. We recommend migrating to `binary_sensor.optimizer_light_ev_car1_active` / `car2_active` above over time since it is simpler and handles all blocks automatically, but if you prefer to keep reading `ev_schedule` directly, an improved version that handles multiple blocks, pauses, and power changes is available below.
+</details>
 
 <details>
-<summary>Alternative for existing / advanced users: Improved automation using <code>sensor.optimizer_light_ev_schedule</code></summary>
+<summary>🔧 Advanced / Backwards Compatibility: Automation via <code>sensor.optimizer_light_ev_schedule</code></summary>
 
-Unlike the older example (which only read the first slot `schedules[car_name][0]`), this version loops through **all** scheduled blocks, automatically stops charging during pauses between blocks, and updates `charge_kw` when power changes:
+Existing automations reading `sensor.optimizer_light_ev_schedule` continue to work unchanged (the `schedules` attribute is untouched). We recommend the binary sensor above for new setups, but if you prefer parsing the raw schedule yourself, this improved version handles multiple blocks, pauses, and power changes:
 
 ```yaml
 alias: "EV: Control Charging via ev_schedule (Car 1)"
@@ -257,7 +273,7 @@ action:
           - condition: template
             value_template: "{{ active_kw | float(0) > 0 }}"
         sequence:
-          # 1. Set charger power based on the active block (remove this step for On/Off-only chargers)
+          # 1. Set charger power (remove this step for On/Off-only chargers)
           - service: number.set_value
             target:
               entity_id: number.your_charger_power_car1
@@ -278,8 +294,12 @@ action:
 
 </details>
 
-#### Step 5: Display the Charging Schedule as a Table in Your Home Assistant Dashboard
-To view your planned charging windows directly in Home Assistant, add a built-in **Markdown card** (no external add-ons required) to your Dashboard:
+### Step 4: Display Schedule in Dashboard *(optional)*
+
+<details>
+<summary>📊 YAML for built-in Markdown card (table of scheduled charging blocks)</summary>
+
+Requires no external add-ons – add a standard **Markdown card** to your Dashboard:
 
 ```yaml
 type: markdown
@@ -315,3 +335,17 @@ content: >
   *No active charging schedules right now. Plug in the charging cable to calculate the cheapest charging times.*
   {% endif %}
 ```
+
+</details>
+
+<details>
+<summary>⚙️ How V2 planning works in practice (auto-recalculation, Best Effort & sensors)</summary>
+
+- **Automatic start:** Whenever `cable_connected` turns connected (or is already plugged in on restart / saving settings), a schedule is generated immediately.
+- **Automatic recalculation:** Changing target kWh, departure time, or max power while plugged in recalculates the schedule after a few seconds. With two cars plugged in, both are co-optimized against your main fuse in the web app.
+- **Best Effort:** If the requested energy cannot physically fit before departure, planning is not aborted – instead, maximum possible charging is scheduled across all available time.
+- **Exposed sensors:**
+  - `binary_sensor.optimizer_light_ev_car1_active` / `car2_active` – `on`/`off` per charging block, with attributes `car_name`, `target_kw`, `current_start`, `current_end`, `next_start`, `next_end`, and `is_preliminary`.
+  - `sensor.optimizer_light_ev_schedule` – complete V2 timeline in the `schedules` attribute. *(Fixed weekly schedules from Option 1 are handled internally by the cloud and are not shown here.)*
+
+</details>
