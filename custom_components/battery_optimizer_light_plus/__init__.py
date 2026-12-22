@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+from collections.abc import Mapping
 import inspect
 import logging
 from datetime import datetime, timedelta
@@ -35,6 +36,8 @@ from .const import (
     CONF_BATTERY_POWER_SENSOR,
     CONF_API_URL,
     CONF_API_KEY,
+    DEFAULT_API_URL,
+    LEGACY_API_URL,
     CONF_GRID_SENSOR,
     CONF_GRID_SENSOR_INVERT,
     CONF_BATTERY_SENSOR_INVERT,
@@ -109,11 +112,101 @@ def _is_ev_cable_connected_state(state_obj) -> bool:
     )
 
 
+def _should_migrate_api_url(url) -> bool:
+    """Avgör om en sparad backend-URL ska migreras till nya standarddomänen.
+
+    Returnerar True endast om URL är tom/None eller exakt matchar den gamla
+    Railway-produktionsdomänen (med eller utan avslutande '/').
+    Användarens egna/dev-URL:er lämnas alltid orörda.
+    """
+    if url is None:
+        return True
+    normalized = str(url).strip().rstrip("/").lower()
+    if not normalized:
+        return True
+    return normalized in (
+        LEGACY_API_URL.lower(),
+        LEGACY_API_URL.removeprefix("https://").lower(),
+    )
+
+
+def _migrate_legacy_api_url_if_needed(hass: HomeAssistant, entry) -> tuple[dict, dict]:
+    """Migrerar tom eller gammal Railway-produktions-URL till DEFAULT_API_URL vid uppstart."""
+    raw_data = dict(entry.data) if isinstance(entry.data, Mapping) else {}
+    raw_options = dict(entry.options) if isinstance(entry.options, Mapping) else {}
+
+    url_keys = (CONF_API_URL, "backend_url")
+
+    # Om användaren har en egen/dev-URL i options, rör aldrig konfigurationen
+    has_custom_options_url = any(
+        key in raw_options and not _should_migrate_api_url(raw_options.get(key))
+        for key in url_keys
+    )
+    if has_custom_options_url:
+        return raw_data, raw_options
+
+    has_custom_data_url = any(
+        key in raw_data and not _should_migrate_api_url(raw_data.get(key))
+        for key in url_keys
+    )
+
+    new_data = dict(raw_data)
+    new_options = dict(raw_options)
+    data_changed = False
+    options_changed = False
+
+    # Migrera eventuella URL-nycklar i options (t.ex. gammal Railway-URL)
+    for key in url_keys:
+        if key in raw_options and _should_migrate_api_url(raw_options.get(key)):
+            # Skriv inte över en egen/dev-URL i data om options-fältet bara är tomt
+            raw_opt_val = str(raw_options.get(key) or "").strip().rstrip("/")
+            if not raw_opt_val and has_custom_data_url:
+                continue
+            new_options[key] = DEFAULT_API_URL
+            options_changed = True
+
+    # Migrera URL-nycklar i data
+    has_data_url_key = False
+    for key in url_keys:
+        if key in raw_data:
+            has_data_url_key = True
+            if _should_migrate_api_url(raw_data.get(key)):
+                new_data[key] = DEFAULT_API_URL
+                data_changed = True
+
+    if not has_data_url_key:
+        new_data[CONF_API_URL] = DEFAULT_API_URL
+        data_changed = True
+    elif (
+        CONF_API_URL not in new_data
+        and "backend_url" in raw_data
+        and _should_migrate_api_url(raw_data.get("backend_url"))
+    ):
+        new_data[CONF_API_URL] = DEFAULT_API_URL
+        data_changed = True
+
+    if data_changed or options_changed:
+        update_kwargs = {}
+        if data_changed:
+            update_kwargs["data"] = new_data
+        if options_changed:
+            update_kwargs["options"] = new_options
+        _LOGGER.info(
+            "Migrerar backend-URL för config entry %s till standarddomänen %s",
+            getattr(entry, "entry_id", "unknown"),
+            DEFAULT_API_URL,
+        )
+        hass.config_entries.async_update_entry(entry, **update_kwargs)
+
+    return new_data, new_options
+
+
 async def async_setup_entry(hass: HomeAssistant, entry):
     """Set up from a config entry."""
-    config = dict(entry.data)
-    if entry.options:
-        config.update(entry.options)
+    migrated_data, migrated_options = _migrate_legacy_api_url_if_needed(hass, entry)
+    config = dict(migrated_data)
+    if migrated_options:
+        config.update(migrated_options)
 
     integration = await async_get_integration(hass, DOMAIN)
     version = str(integration.version)
@@ -1332,8 +1425,10 @@ class PeakGuard:
 
     @property
     def _base_api_url(self) -> str:
-        raw_url = str(self.config.get(CONF_API_URL, "")).strip().rstrip("/")
-        if raw_url and not (raw_url.startswith("http://") or raw_url.startswith("https://")):
+        raw_url = str(self.config.get(CONF_API_URL, "") or "").strip().rstrip("/")
+        if not raw_url:
+            return DEFAULT_API_URL
+        if not (raw_url.startswith("http://") or raw_url.startswith("https://")):
             raw_url = f"https://{raw_url}"
         return raw_url
 

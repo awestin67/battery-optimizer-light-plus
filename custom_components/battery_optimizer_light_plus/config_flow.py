@@ -481,7 +481,7 @@ class BatteryOptimizerLightConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle the common configuration step for all battery types."""
         if user_input is not None:
             if CONF_API_URL in user_input and user_input[CONF_API_URL]:
-                url = str(user_input[CONF_API_URL]).strip()
+                url = str(user_input[CONF_API_URL]).strip().rstrip("/")
                 if url and not (url.startswith("http://") or url.startswith("https://")):
                     url = f"https://{url}"
                 user_input[CONF_API_URL] = url
@@ -667,7 +667,7 @@ class BatteryOptimizerLightOptionsFlow(config_entries.OptionsFlow):
                     new_data.pop(key)
 
             if CONF_API_URL in user_input and user_input[CONF_API_URL]:
-                url = str(user_input[CONF_API_URL]).strip()
+                url = str(user_input[CONF_API_URL]).strip().rstrip("/")
                 if url and not (url.startswith("http://") or url.startswith("https://")):
                     url = f"https://{url}"
                 user_input[CONF_API_URL] = url

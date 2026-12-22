@@ -781,6 +781,36 @@ async def test_config_flow_and_options_language():
     assert saved_data[CONF_LANGUAGE] == LANGUAGE_SV
 
 
+@pytest.mark.asyncio
+async def test_config_flow_default_api_url():
+    """Krav: Ny installation ska få https://api.awestinconsulting.se (utan avslutande /) som default."""
+    from custom_components.battery_optimizer_light_plus.const import (
+        CONF_API_URL,
+        DEFAULT_API_URL,
+    )
+
+    assert DEFAULT_API_URL == "https://api.awestinconsulting.se"
+
+    flow = BatteryOptimizerLightConfigFlow()
+    flow.hass = MagicMock()
+    flow.data = {CONF_BATTERY_TYPE: BATTERY_TYPE_GENERIC}
+
+    form = await flow.async_step_common()
+    assert form["type"] == "form"
+    schema_keys = {k.schema: k for k in form["data_schema"].schema}
+    assert CONF_API_URL in schema_keys
+    assert schema_keys[CONF_API_URL].default() == "https://api.awestinconsulting.se"
+
+    # Om användaren råkar ange avslutande / ska den rensas vid sparning
+    result = await flow.async_step_common({
+        CONF_API_URL: "https://api.awestinconsulting.se/",
+        "api_key": "test_default_key",
+    })
+    assert result["type"] == "create_entry"
+    assert result["data"][CONF_API_URL] == "https://api.awestinconsulting.se"
+
+
+
 
 
 

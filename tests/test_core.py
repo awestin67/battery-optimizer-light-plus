@@ -3590,6 +3590,258 @@ async def test_peakguard_report_peak_clear_sent_once_per_episode_and_refreshes_g
             call.args[0].close()
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "reason_code", "reason"),
+    [
+        (
+            "IDLE",
+            "forecast_fallback_self_consumption",
+            "Nord Pool-priser saknas, egenförbrukning enligt prisprognos",
+        ),
+        (
+            "IDLE",
+            "forecast_fallback_self_consumption",
+            "Nord Pool prices missing, self-consumption per price forecast",
+        ),
+        (
+            "HOLD",
+            "forecast_fallback_saving_battery",
+            "Nord Pool-priser saknas, sparar batteri enligt prisprognos",
+        ),
+        (
+            "HOLD",
+            "forecast_fallback_saving_battery",
+            "Nord Pool prices missing, saving battery per price forecast",
+        ),
+    ],
+)
+async def test_forecast_fallback_reasons_handled_as_normal_idle_hold(
+    mock_hass_instance, mock_battery, action, reason_code, reason
+):
+    """Reservläges-orsaker vid Nord Pool-bortfall behandlas som normala IDLE/HOLD-beslut utan nyckelordskrock."""
+    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, MOCK_CONFIG)
+    coordinator.battery_api = mock_battery
+    mock_battery.get_current_soc = AsyncMock(return_value=60.0)
+    mock_battery.get_battery_power = AsyncMock(return_value=0.0)
+    mock_battery.apply_action = AsyncMock()
+
+    signal_payload = {
+        "action": action,
+        "target_power_kw": 0.0,
+        "reason": reason,
+        "reason_code": reason_code,
+        "client_mode": "ACTIVE",
+        "is_active": True,
+        "is_peak_shaving_active": True,
+        "peakguard_status": "Active",
+        "peak_power_kw": 5.0,
+        "max_discharge_kw": 3.3,
+    }
+
+    mock_session = MagicMock()
+    mock_post_resp = AsyncMock()
+    mock_post_resp.status = 200
+    mock_post_resp.json = AsyncMock(return_value=dict(signal_payload))
+    mock_session.post.return_value.__aenter__.return_value = mock_post_resp
+
+    mock_get_resp = AsyncMock()
+    mock_get_resp.status = 200
+    mock_get_resp.json = AsyncMock(return_value={"history": [], "forecast": []})
+    mock_session.get.return_value.__aenter__.return_value = mock_get_resp
+
+    with patch(
+        "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession",
+        return_value=mock_session,
+    ):
+        data = await coordinator._async_update_data()
+
+    coordinator.data = data
+    assert data["action"] == action
+    assert data["cloud_action"] == action
+    assert data["reason_code"] == reason_code
+    mock_battery.apply_action.assert_called_once_with(action, 0.0)
+
+    # Kontrollera även lokal PeakGuard-hantering för HOLD resp. IDLE i reservläge
+    guard = PeakGuard(mock_hass_instance, MOCK_CONFIG, coordinator, mock_battery)
+    coordinator.peak_guard = guard
+    mock_battery.apply_action.reset_mock()
+
+    if action == "HOLD":
+        # 1. Normal last men batteriet laddar ur -> PeakGuard tvingar HOLD normalt
+        mock_battery.get_battery_power = AsyncMock(return_value=500.0)
+        states = {"sensor.husets_netto_last_virtuell": MagicMock(state="2000")}
+        mock_hass_instance.states.get.side_effect = lambda e: states.get(e)
+        await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+        mock_battery.apply_action.assert_called_once_with("HOLD")
+
+        # 2. Effekttopp under reservlägets HOLD -> PeakGuard ska fortfarande kapa toppen
+        mock_battery.apply_action.reset_mock()
+        mock_battery.get_battery_power = AsyncMock(return_value=0.0)
+        states["sensor.husets_netto_last_virtuell"] = MagicMock(state="7000")
+        with patch.object(guard, "_report_peak", AsyncMock()) as mock_report:
+            await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+            mock_report.assert_called_once()
+        mock_battery.apply_action.assert_called_once_with("DISCHARGE", 2.0)
+    else:
+        # Obegränsad IDLE i reservläge -> PeakGuard respekterar IDLE och begränsar inte egenförbrukning
+        states = {"sensor.husets_netto_last_virtuell": MagicMock(state="7000")}
+        mock_hass_instance.states.get.side_effect = lambda e: states.get(e)
+        await guard.update("sensor.husets_netto_last_virtuell", "sensor.optimizer_light_peak_limit")
+        mock_battery.apply_action.assert_called_once_with("IDLE")
+        assert guard.is_active is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entry_data",
+    [
+        {"api_url": "https://battery-light-production.up.railway.app", "api_key": "k1"},
+        {"api_url": "https://battery-light-production.up.railway.app/", "api_key": "k2"},
+        {"api_url": "", "api_key": "k3"},
+        {"api_key": "k4"},
+        {"backend_url": "https://battery-light-production.up.railway.app/", "api_key": "k5"},
+    ],
+)
+async def test_setup_entry_migrates_legacy_or_empty_api_url(mock_hass_instance, entry_data):
+    """Krav: Befintlig entry med gamla Railway-prod-URL:en eller tom URL migreras till nya domänen."""
+    from custom_components.battery_optimizer_light_plus.const import DEFAULT_API_URL
+
+    entry = MagicMock()
+    entry.entry_id = "migrate_entry"
+    entry.data = dict(entry_data)
+    entry.options = {}
+
+    patch_int = "custom_components.battery_optimizer_light_plus.async_get_integration"
+    patch_coord = "custom_components.battery_optimizer_light_plus.BatteryOptimizerLightCoordinator"
+    with patch(patch_int, new_callable=AsyncMock) as mock_get_int, patch(patch_coord) as mock_coord_cls:
+        mock_get_int.return_value = MagicMock(version="1.0.0")
+        mock_coord = mock_coord_cls.return_value
+        mock_coord.async_config_entry_first_refresh = AsyncMock()
+        mock_coord.data = {}
+
+        assert await async_setup_entry(mock_hass_instance, entry) is True
+
+        mock_hass_instance.config_entries.async_update_entry.assert_called_once()
+        _, kwargs = mock_hass_instance.config_entries.async_update_entry.call_args
+        assert kwargs["data"]["api_url"] == DEFAULT_API_URL
+        assert kwargs["data"]["api_url"] == "https://api.awestinconsulting.se"
+
+        # Coordinatorn ska också få den migrerade URL:en direkt vid samma uppstart
+        coord_config = mock_coord_cls.call_args[0][1]
+        assert coord_config["api_url"] == "https://api.awestinconsulting.se"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "custom_url",
+    [
+        "https://api-dev.awestinconsulting.se",
+        "https://battery-optimizer-light-development.up.railway.app",
+        "battery-optimizer-light-development.up.railway.app",
+        "https://api.awestinconsulting.se",
+    ],
+)
+async def test_setup_entry_preserves_custom_or_current_api_url(mock_hass_instance, custom_url):
+    """Krav: Egen/dev-URL (samt redan migrerad standard-URL) ska lämnas helt orörd."""
+    entry = MagicMock()
+    entry.entry_id = "custom_url_entry"
+    entry.data = {"api_url": custom_url, "api_key": "dev-key"}
+    entry.options = {}
+
+    patch_int = "custom_components.battery_optimizer_light_plus.async_get_integration"
+    patch_coord = "custom_components.battery_optimizer_light_plus.BatteryOptimizerLightCoordinator"
+    with patch(patch_int, new_callable=AsyncMock) as mock_get_int, patch(patch_coord) as mock_coord_cls:
+        mock_get_int.return_value = MagicMock(version="1.0.0")
+        mock_coord = mock_coord_cls.return_value
+        mock_coord.async_config_entry_first_refresh = AsyncMock()
+        mock_coord.data = {}
+
+        assert await async_setup_entry(mock_hass_instance, entry) is True
+
+        mock_hass_instance.config_entries.async_update_entry.assert_not_called()
+        coord_config = mock_coord_cls.call_args[0][1]
+        assert coord_config["api_url"] == custom_url
+
+
+@pytest.mark.asyncio
+async def test_endpoints_and_api_key_auth_with_new_default_domain(mock_hass_instance, mock_battery):
+    """Krav: X-API-Key och endpoints (/signal, /ha_graph_data, /ha_ai_summary, /report_peak*) fungerar."""
+    from custom_components.battery_optimizer_light_plus.const import DEFAULT_API_URL
+
+    config = {
+        "api_url": DEFAULT_API_URL,
+        "api_key": "secret-prod-key",
+        "soc_sensor": "sensor.soc",
+        "grid_sensor": "sensor.grid",
+        "battery_power_sensor": "sensor.bat_power",
+    }
+    mock_battery.get_current_soc.return_value = 60.0
+
+    coordinator = BatteryOptimizerLightCoordinator(mock_hass_instance, config, version="2.0.0")
+    coordinator.battery_api = mock_battery
+    assert coordinator.base_api_url == "https://api.awestinconsulting.se"
+    assert coordinator.api_url == "https://api.awestinconsulting.se/signal"
+
+    mock_session = MagicMock()
+    mock_post_resp = AsyncMock()
+    mock_post_resp.status = 200
+    mock_post_resp.json = AsyncMock(return_value={"action": "IDLE", "target_power_kw": 0.0})
+    mock_session.post.return_value.__aenter__.return_value = mock_post_resp
+
+    mock_get_resp = AsyncMock()
+    mock_get_resp.status = 200
+    mock_get_resp.json = AsyncMock(return_value={"history": [], "forecast": [], "ai_summary": "OK"})
+    mock_session.get.return_value.__aenter__.return_value = mock_get_resp
+
+    with patch(
+        "custom_components.battery_optimizer_light_plus.coordinator.async_get_clientsession",
+        return_value=mock_session,
+    ):
+        await coordinator._async_update_data()
+
+    # /signal med X-API-Key
+    post_url, post_kwargs = mock_session.post.call_args[0][0], mock_session.post.call_args[1]
+    assert post_url == "https://api.awestinconsulting.se/signal"
+    assert post_kwargs["headers"]["X-API-Key"] == "secret-prod-key"
+
+    # /ha_graph_data och /ha_ai_summary
+    get_calls = [(c[0][0], c[1]["headers"]) for c in mock_session.get.call_args_list]
+    graph_calls = [c for c in get_calls if c[0].startswith("https://api.awestinconsulting.se/ha_graph_data")]
+    ai_calls = [c for c in get_calls if c[0] == "https://api.awestinconsulting.se/ha_ai_summary"]
+    assert len(graph_calls) == 1
+    assert graph_calls[0][1]["X-API-Key"] == "secret-prod-key"
+    assert len(ai_calls) == 1
+    assert ai_calls[0][1].get("x-api-key") == "secret-prod-key" or ai_calls[0][1].get("X-API-Key") == "secret-prod-key"
+
+    # PeakGuard /report_peak, /report_peak_clear, /report_peak_failure med X-API-Key
+    guard = PeakGuard(mock_hass_instance, config, coordinator, mock_battery)
+    assert guard._base_api_url == "https://api.awestinconsulting.se"
+    mock_session.post.reset_mock()
+
+    with patch(
+        "custom_components.battery_optimizer_light_plus.async_get_clientsession",
+        return_value=mock_session,
+    ):
+        await guard._report_peak(6500.0, 5000.0)
+        await guard._report_peak_clear(4000.0, 5000.0)
+        await guard._report_peak_failure(7000.0, 5000.0)
+
+    for call in mock_hass_instance.async_create_task.call_args_list:
+        coro = call.args[0]
+        if hasattr(coro, "close"):
+            coro.close()
+
+    reported = [(c[0][0], c[1]["headers"]) for c in mock_session.post.call_args_list]
+    assert reported == [
+        ("https://api.awestinconsulting.se/report_peak", {"X-API-Key": "secret-prod-key"}),
+        ("https://api.awestinconsulting.se/report_peak_clear", {"X-API-Key": "secret-prod-key"}),
+        ("https://api.awestinconsulting.se/report_peak_failure", {"X-API-Key": "secret-prod-key"}),
+    ]
+
+
+
+
 
 
 

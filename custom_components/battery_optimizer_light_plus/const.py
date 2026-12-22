@@ -88,7 +88,8 @@ CONF_EV_C2_FIXED_POWER = "ev_c2_fixed_power"
 CONF_EV_C2_CABLE_CONNECTED = "ev_c2_cable_connected"
 CONF_EV_C2_IS_CHARGING = "ev_c2_is_charging"
 
-DEFAULT_API_URL = "https://battery-light-production.up.railway.app"
+DEFAULT_API_URL = "https://api.awestinconsulting.se"
+LEGACY_API_URL = "https://battery-light-production.up.railway.app"
 DEFAULT_BATTERY_STATUS_KEYWORDS = (
     "battery_care, puls_orange, calibration, firmware_update, "
     "solid_red, warning_internet, checkwatt, fcr"

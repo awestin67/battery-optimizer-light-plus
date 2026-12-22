@@ -7,7 +7,7 @@ This document provides an overview of the Battery Optimizer Light HA project, it
 This is a custom component for Home Assistant designed to optimize the charging and discharging of Sonnen batteries. It operates as a hybrid system, combining a cloud-based service for price-based optimization (arbitrage) with local control for real-time peak shaving. The primary language used in the code and comments is Swedish.
 
 - **Main Technologies:** Python 3, `aiohttp` for asynchronous requests.
-- **Architecture:** The integration follows the standard Home Assistant custom component structure. It communicates with a cloud service (default URL: `https://battery-light-production.up.railway.app`) to fetch optimization decisions (`action`, `target_power_kw`, etc.). It then exposes these as sensors within Home Assistant, which can be used in automations to control the battery.
+- **Architecture:** The integration follows the standard Home Assistant custom component structure. It communicates with a cloud service (default URL: `https://api.awestinconsulting.se`) to fetch optimization decisions (`action`, `target_power_kw`, etc.). It then exposes these as sensors within Home Assistant, which can be used in automations to control the battery.
 
 ## Building and Running
 

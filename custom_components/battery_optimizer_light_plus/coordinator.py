@@ -27,8 +27,10 @@ import homeassistant.util.dt as dt_util
 from .battery_factory import create_battery_api
 from .const import (
     BATTERY_TYPE_SONNEN,
+    CONF_API_URL,
     DEFAULT_AI_SUMMARY_EN,
     DEFAULT_AI_SUMMARY_SV,
+    DEFAULT_API_URL,
     DOMAIN,
     LANGUAGE_EN,
     get_configured_language,
@@ -82,8 +84,10 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
             _LOGGER,
             name="Battery Optimizer Light Plus",
         )
-        raw_url = str(config.get("api_url", "")).strip().rstrip("/")
-        if raw_url and not (raw_url.startswith("http://") or raw_url.startswith("https://")):
+        raw_url = str(config.get(CONF_API_URL, "") or "").strip().rstrip("/")
+        if not raw_url:
+            raw_url = DEFAULT_API_URL
+        elif not (raw_url.startswith("http://") or raw_url.startswith("https://")):
             raw_url = f"https://{raw_url}"
         self.base_api_url = raw_url
         self.api_url = f"{raw_url}/signal"
@@ -93,10 +97,10 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
         self.battery_api = create_battery_api(hass, config)
 
         # --- DEV OVERRIDE (Avkommentera vid lokal utveckling) ---
-        # self.api_url = "https://battery-light-development.up.railway.app/signal"
+        # self.api_url = "https://api-dev.awestinconsulting.se/signal"
 
         # Säkerhetsvarning om vi kör mot dev
-        if "development" in self.api_url:
+        if "development" in self.api_url or "api-dev." in self.api_url:
             _LOGGER.warning("⚠️ VARNING: Integrationen körs mot DEVELOPMENT-backend: %s", self.api_url)
 
         self.unsub_timer = None

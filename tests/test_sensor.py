@@ -632,5 +632,54 @@ def test_only_actual_soc_uses_battery_device_class():
 
 
 
+def test_forecast_fallback_reasons_on_decision_sensors():
+    """Reservläges-orsaker vid Nord Pool-bortfall visas som normala IDLE/HOLD-beslut på sensorerna."""
+    from custom_components.battery_optimizer_light_plus.sensor import BatteryLightStatusSensor
 
+    coordinator = MagicMock()
+    coordinator.api_key = "forecast_key"
+    coordinator.config = {}
+    coordinator.inverter_online = True
+    coordinator.inverter_error = None
+    coordinator.peak_guard = MagicMock(
+        is_active=False,
+        in_maintenance=False,
+        maintenance_reason=None,
+        ev_charging_paused=False,
+    )
 
+    action_sensor = BatteryLightActionSensor(coordinator)
+    reason_sensor = BatteryLightReasonSensor(coordinator)
+    status_sensor = BatteryLightStatusSensor(coordinator)
+
+    base = {
+        "client_mode": "ACTIVE",
+        "is_active": True,
+        "is_peak_shaving_active": True,
+        "peakguard_status": "Active",
+    }
+
+    # 1. Reservläge IDLE (svenska)
+    coordinator.data = {
+        **base,
+        "action": "IDLE",
+        "reason": "Nord Pool-priser saknas, egenförbrukning enligt prisprognos",
+        "reason_code": "forecast_fallback_self_consumption",
+    }
+    assert action_sensor.state == "IDLE"
+    assert reason_sensor.state == "Nord Pool-priser saknas, egenförbrukning enligt prisprognos"
+    assert reason_sensor.extra_state_attributes["reason_code"] == "forecast_fallback_self_consumption"
+    assert status_sensor.state == "Monitoring"
+    assert status_sensor.extra_state_attributes["reason_code"] == "forecast_fallback_self_consumption"
+
+    # 2. Reservläge HOLD (engelska)
+    coordinator.data = {
+        **base,
+        "action": "HOLD",
+        "reason": "Nord Pool prices missing, saving battery per price forecast",
+        "reason_code": "forecast_fallback_saving_battery",
+    }
+    assert action_sensor.state == "HOLD"
+    assert reason_sensor.state == "Nord Pool prices missing, saving battery per price forecast"
+    assert reason_sensor.extra_state_attributes["reason_code"] == "forecast_fallback_saving_battery"
+    assert status_sensor.state == "Monitoring"
