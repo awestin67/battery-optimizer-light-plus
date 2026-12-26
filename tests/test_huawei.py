@@ -14,6 +14,8 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import time
+
 import pytest
 from unittest.mock import MagicMock, AsyncMock, patch
 from custom_components.battery_optimizer_light_plus.battery_factory import create_battery_api
@@ -47,6 +49,7 @@ def huawei_battery():
     """Skapar en instans av HuaweiBattery med en mockad Home Assistant."""
     hass = MagicMock()
     hass.services.async_call = AsyncMock()
+    hass.services.has_service = MagicMock(return_value=True)
     hass.states.get = MagicMock()
     return HuaweiBattery(
         hass=hass,
@@ -260,6 +263,115 @@ async def test_apply_action_discharge(huawei_battery):
         blocking=True
     )
 
+
+@pytest.mark.asyncio
+async def test_apply_action_discharge_clamps_power_to_max_discharge(huawei_battery):
+    """Testar att DISCHARGE begränsas mot batteriets konfigurerade maxeffekt."""
+    with patch("homeassistant.helpers.entity_registry.async_get") as mock_er_get, \
+         patch("homeassistant.helpers.entity_registry.async_entries_for_device") as mock_entries, \
+         patch.object(huawei_battery, "_get_related_devices", return_value={"test_device_id"}):
+        mock_er_get.return_value = MagicMock()
+
+        mock_entry = MagicMock()
+        mock_entry.domain = "number"
+        mock_entry.translation_key = "storage_maximum_discharging_power"
+        mock_entry.entity_id = "number.batteries_maximum_discharging_power"
+        mock_entries.return_value = [mock_entry]
+
+        mock_state = MagicMock()
+        mock_state.state = "2500"
+        mock_state.attributes = {"unit_of_measurement": "W"}
+        huawei_battery._hass.states.get.return_value = mock_state
+
+        await huawei_battery.apply_action("DISCHARGE", target_kw=5.0)
+
+        huawei_battery._hass.services.async_call.assert_called_once_with(
+            "huawei_solar",
+            "forcible_discharge",
+            {"device_id": "test_device_id", "power": 2500, "duration": 60},
+            blocking=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_apply_action_charge_ignores_changes_within_250w(huawei_battery):
+    """Testar att mindre effektändringar inom ±250 W inte skickar upprepade Huawei-kommandon."""
+    with patch.object(huawei_battery, "_get_related_devices", return_value={"test_device_id"}):
+        await huawei_battery.apply_action("CHARGE", target_kw=3.0)
+        await huawei_battery.apply_action("CHARGE", target_kw=3.2)
+
+    huawei_battery._hass.services.async_call.assert_called_once_with(
+        "huawei_solar",
+        "forcible_charge",
+        {"device_id": "test_device_id", "power": 3000, "duration": 60},
+        blocking=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_apply_action_charge_sends_change_over_250w(huawei_battery):
+    """Testar att en effektändring större än ±250 W skickar ett nytt Huawei-kommandon."""
+    with patch.object(huawei_battery, "_get_related_devices", return_value={"test_device_id"}):
+        await huawei_battery.apply_action("CHARGE", target_kw=3.0)
+        await huawei_battery.apply_action("CHARGE", target_kw=3.3)
+
+    assert huawei_battery._hass.services.async_call.await_count == 2
+    huawei_battery._hass.services.async_call.assert_any_call(
+        "huawei_solar",
+        "forcible_charge",
+        {"device_id": "test_device_id", "power": 3300, "duration": 60},
+        blocking=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_apply_action_charge_cache_does_not_skip_discharge_restore(huawei_battery):
+    """Cache för forcible_charge får inte hindra återställning av urladdningsspärren."""
+    mock_coord = MagicMock()
+    mock_coord.data = {"max_discharge_kw": 4.5}
+    huawei_battery._hass.data = {"battery_optimizer_light_plus": {"test_entry": mock_coord}}
+
+    with patch("homeassistant.helpers.entity_registry.async_get") as mock_er_get, \
+         patch("homeassistant.helpers.entity_registry.async_entries_for_device") as mock_entries, \
+         patch.object(huawei_battery, "_get_related_devices", return_value={"test_device_id"}):
+        mock_er_get.return_value = MagicMock()
+        mock_entry = MagicMock()
+        mock_entry.domain = "number"
+        mock_entry.translation_key = "maximum_discharging_power"
+        mock_entry.entity_id = "number.battery_max_discharge"
+        mock_entries.return_value = [mock_entry]
+
+        mock_state = MagicMock()
+        mock_state.state = "0"
+        mock_state.attributes = {"max": 5000.0}
+        huawei_battery._hass.states.get.return_value = mock_state
+
+        await huawei_battery.apply_action("CHARGE", target_kw=3.0)
+        await huawei_battery.apply_action("CHARGE", target_kw=3.2)
+
+        huawei_battery._hass.services.async_call.assert_any_call(
+            "number",
+            "set_value",
+            {"entity_id": "number.battery_max_discharge", "value": 4500.0},
+            blocking=True,
+        )
+
+
+@pytest.mark.asyncio
+async def test_apply_action_charge_reasserts_after_action_cache_ttl(huawei_battery):
+    """Huawei-kommandot återassertas efter cache-TTL trots att effekten är inom ±250 W."""
+    huawei_battery._last_applied_action = ("CHARGE", 3000, time.monotonic() - 301)
+
+    with patch.object(huawei_battery, "_get_related_devices", return_value={"test_device_id"}):
+        await huawei_battery.apply_action("CHARGE", target_kw=3.1)
+
+    huawei_battery._hass.services.async_call.assert_called_once_with(
+        "huawei_solar",
+        "forcible_charge",
+        {"device_id": "test_device_id", "power": 3100, "duration": 60},
+        blocking=True,
+    )
+
 @pytest.mark.asyncio
 async def test_apply_action_hold(huawei_battery):
     """Testar att HOLD sätter max urladdning till 0 och stoppar forcible charge."""
@@ -370,6 +482,34 @@ async def test_apply_action_idle(huawei_battery):
     huawei_battery._hass.services.async_call.assert_called_once_with(
         "huawei_solar", "stop_forcible_charge", {"device_id": "test_device_id"}, blocking=True
     )
+
+
+@pytest.mark.asyncio
+async def test_apply_action_accepts_coordinator_site_limits(huawei_battery):
+    """Testar att Huawei-adaptern accepterar site_limits från molncoordinatorn."""
+    with patch.object(huawei_battery, "_get_related_devices", return_value={"test_device_id"}):
+        await huawei_battery.apply_action(
+            "IDLE",
+            site_limits={"p_bess_inv_max_export_limit": 5000},
+            sonnen_site_limits={"p_bess_inv_max_export_limit": 5000},
+        )
+
+    huawei_battery._hass.services.async_call.assert_called_once_with(
+        "huawei_solar",
+        "stop_forcible_charge",
+        {"device_id": "test_device_id"},
+        blocking=True,
+    )
+
+
+@pytest.mark.asyncio
+async def test_apply_action_skips_when_huawei_services_are_not_ready(huawei_battery):
+    """Testar att startup-race innan Huawei Solar-tjänsterna finns inte skickar styrkommandon."""
+    huawei_battery._hass.services.has_service.return_value = False
+
+    await huawei_battery.apply_action("IDLE")
+
+    huawei_battery._hass.services.async_call.assert_not_awaited()
 
 @pytest.mark.asyncio
 async def test_apply_action_service_not_found(huawei_battery):

@@ -42,6 +42,15 @@ _LOGGER = logging.getLogger(__name__)
 
 INVERTER_ERROR_MAX_LEN = 200
 TELEMETRY_STALE_TIMEOUT_SECONDS = 900  # 15 minuter (ADR-053)
+API_TIMEOUT_S = 5
+GRAPH_EXECUTOR_THRESHOLD = 500  # historikposter över detta normaliseras utanför event-loopen
+
+
+def _normalize_graph_history(graph_data: dict) -> None:
+    """Normaliserar current_solar_kw till solar_kw i historiken (in-place)."""
+    for entry in graph_data.get("history", []):
+        if "current_solar_kw" in entry:
+            entry["solar_kw"] = entry.pop("current_solar_kw")
 
 
 def _sanitize_inverter_error(error: str | None) -> str | None:
@@ -709,7 +718,7 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                 post_kwargs = {
                     "json": payload,
                     "headers": headers,
-                    "timeout": aiohttp.ClientTimeout(total=30),
+                    "timeout": aiohttp.ClientTimeout(total=API_TIMEOUT_S),
                 }
                 if lang:
                     post_kwargs["params"] = {"lang": lang}
@@ -787,14 +796,17 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                             graph_url = f"{graph_url}&lang={lang}"
 
                         async with session.get(
-                            graph_url, headers={"X-API-Key": self.api_key}, timeout=aiohttp.ClientTimeout(total=30)
+                            graph_url,
+                            headers={"X-API-Key": self.api_key},
+                            timeout=aiohttp.ClientTimeout(total=API_TIMEOUT_S),
                         ) as graph_response:
                             if graph_response.status == 200:
                                 graph_data = await graph_response.json()
                                 # Normalisera current_solar_kw till solar_kw i historiken
-                                for entry in graph_data.get("history", []):
-                                    if "current_solar_kw" in entry:
-                                        entry["solar_kw"] = entry.pop("current_solar_kw")
+                                if len(graph_data.get("history", [])) > GRAPH_EXECUTOR_THRESHOLD:
+                                    await self.hass.async_add_executor_job(_normalize_graph_history, graph_data)
+                                else:
+                                    _normalize_graph_history(graph_data)
                                 data["graph_data"] = graph_data
                             else:
                                 _LOGGER.debug("Kunde inte hämta grafdata. Status: %s", graph_response.status)
@@ -912,7 +924,7 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
                             async with session.get(
                                 ai_url,
                                 headers={"x-api-key": self.api_key},
-                                timeout=10
+                                timeout=aiohttp.ClientTimeout(total=API_TIMEOUT_S)
                             ) as ai_resp:
                                 if ai_resp.status == 200:
                                     ai_data = await ai_resp.json()
@@ -1182,7 +1194,7 @@ class BatteryOptimizerLightCoordinator(DataUpdateCoordinator):
             if lang:
                 graph_url = f"{graph_url}&lang={lang}"
             async with session.get(
-                graph_url, headers={"X-API-Key": self.api_key}, timeout=aiohttp.ClientTimeout(total=30)
+                graph_url, headers={"X-API-Key": self.api_key}, timeout=aiohttp.ClientTimeout(total=API_TIMEOUT_S)
             ) as graph_response:
                 if graph_response.status == 200:
                     graph_data = await graph_response.json()
