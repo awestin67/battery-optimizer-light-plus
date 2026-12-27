@@ -14,6 +14,7 @@
 # You should have received a copy of the GNU General Public License
 # along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+import argparse
 import json
 import subprocess
 import sys
@@ -137,9 +138,15 @@ def check_for_updates():
         )
 
         if incoming:
-            print("\n❌ STOPP! GitHub har ändringar som du saknar:")
+            print("\n⚠️  GitHub har ändringar som du saknar lokalt (t.ex. en nyss mergad PR):")
             print(incoming)
-            print("👉 Kör 'git pull' först.")
+            status = run_command(["git", "status", "--porcelain"], capture_output=True, exit_on_error=False)
+            if not status.strip():
+                if input("Vill du köra 'git pull' nu? (j/n, default: j): ").strip().lower() != "n":
+                    run_command(["git", "pull"])
+                    print("✅ Synkad med servern efter git pull.")
+                    return
+            print("❌ STOPP! Kör 'git pull' först och starta sedan om release.py.")
             sys.exit(1)
         print("✅ Synkad med servern.")
 
@@ -158,13 +165,13 @@ def check_branch():
     except Exception:
         pass
 
-def run_tests():
+def run_tests(exit_on_error: bool = True) -> bool:
     print("\n--- 🧪 KÖR TESTER ---")
     try:
         test_dir = BASE_DIR / "tests"
         if not test_dir.exists() or not any(test_dir.iterdir()):
             print("⚠️  Inga tester hittades i 'tests/'. Hoppar över.")
-            return
+            return True
 
         subprocess.run([
             "pytest",
@@ -175,27 +182,36 @@ def run_tests():
             str(test_dir)
         ], check=True, shell=False)
         print("✅ Alla tester godkända.")
+        return True
     except FileNotFoundError:
         print("⚠️  Kunde inte hitta 'pytest'.")
         print("👉 Kör: pip install -r requirements.txt")
-        sys.exit(1)
+        if exit_on_error:
+            sys.exit(1)
+        return False
     except subprocess.CalledProcessError:
-        print("\n❌ Testerna misslyckades! Åtgärda felen innan release.")
-        sys.exit(1)
+        print("\n❌ Testerna misslyckades! Åtgärda felen innan release/merge.")
+        if exit_on_error:
+            sys.exit(1)
+        return False
 
-def run_lint():
+def run_lint(exit_on_error: bool = True) -> bool:
     print("\n--- 🧹 KÖR LINT (Ruff) ---")
     try:
         # Kör ruff i BASE_DIR
         subprocess.run(["ruff", "check", "."], cwd=str(BASE_DIR), check=True, shell=False)
         print("✅ Linting godkänd.")
+        return True
     except FileNotFoundError:
         print("⚠️  Kunde inte hitta 'ruff'. Installera det med 'pip install ruff' för att köra kodgranskning.")
+        return True
     except subprocess.CalledProcessError:
-        print("\n❌ Linting misslyckades! Åtgärda felen innan release.")
-        sys.exit(1)
+        print("\n❌ Linting misslyckades! Åtgärda felen innan release/merge.")
+        if exit_on_error:
+            sys.exit(1)
+        return False
 
-def run_pip_audit():
+def run_pip_audit(exit_on_error: bool = True) -> bool:
     print("\n--- 🔒 KÖR SÄKERHETSGRANSKNING (pip-audit) ---")
     try:
         subprocess.run(
@@ -205,16 +221,21 @@ def run_pip_audit():
             shell=False,
         )
         print("✅ Säkerhetsgranskning godkänd (inga kända sårbarheter).")
+        return True
     except FileNotFoundError:
         print("⚠️  Kunde inte hitta Python för att köra pip-audit.")
-        sys.exit(1)
+        if exit_on_error:
+            sys.exit(1)
+        return False
     except subprocess.CalledProcessError as e:
         print(f"\n❌ pip-audit returnerade ett fel (kod {e.returncode}).")
         print("   Kontrollera att pip-audit är installerat ('pip install pip-audit')")
-        print("   och åtgärda eventuella säkerhetssårbarheter innan release.")
-        sys.exit(1)
+        print("   och åtgärda eventuella säkerhetssårbarheter innan release/merge.")
+        if exit_on_error:
+            sys.exit(1)
+        return False
 
-def check_license_headers():
+def check_license_headers(exit_on_error: bool = True) -> bool:
     """Kontrollerar att alla python-filer har rätt licens-header."""
     print("\n--- 📄 KONTROLLERAR LICENS-HEADERS ---")
 
@@ -261,17 +282,25 @@ def check_license_headers():
         failed = True
 
     if failed:
-        sys.exit(1)
+        if exit_on_error:
+            sys.exit(1)
+        return False
 
     print("✅ Alla Python-filer har korrekt licens-header.")
+    return True
 
-def check_inverter_contracts(pull: bool = False, skip_github: bool = False, strict: bool = False):
+def check_inverter_contracts(
+    pull: bool = False,
+    skip_github: bool = False,
+    strict: bool = False,
+    exit_on_error: bool = True,
+) -> bool:
     """Kontrollerar kontrakt och kompatibilitet för alla externa växelriktare."""
     print("\n--- 🔌 KONTROLLERAR VÄXELRIKTAR-KONTRAKT ---")
     script_path = BASE_DIR / "scripts" / "check_inverters.py"
     if not script_path.exists():
         print("⚠️  scripts/check_inverters.py saknas. Hoppar över.")
-        return
+        return True
 
     cmd = [str(python_exe), str(script_path)]
     if pull:
@@ -284,11 +313,15 @@ def check_inverter_contracts(pull: bool = False, skip_github: bool = False, stri
     try:
         subprocess.run(cmd, cwd=str(BASE_DIR), check=True, shell=False)
         print("✅ Alla växelriktarkontrakt godkända!")
+        return True
     except subprocess.CalledProcessError:
         print("\n❌ Kontraktsvalidering mot externa växelriktare misslyckades!")
+        if not exit_on_error:
+            return False
         choice = input("   Vill du avbryta för att åtgärda felen? (j/n, default: j): ").lower()
         if choice != "n":
             sys.exit(1)
+        return False
 
 def get_inverter_compatibility_notes(fetch_github: bool = True) -> str:
     """Hämtar markdown-tabell för verifierade växelriktare."""
@@ -311,12 +344,15 @@ def get_inverter_compatibility_notes(fetch_github: bool = True) -> str:
         print(f"⚠️ Kunde inte generera växelriktartabell för release: {e}")
         return ""
 
-def sort_manifest_keys(file_path: Path):
-    """Sorterar nycklar i manifest.json enligt Hassfest-krav: domain, name, sedan alfabetiskt."""
-    print(f"\n--- 🔧 FIXAR SORTERING I {file_path.name} ---")
+def sort_manifest_keys(file_path: Path, check_only: bool = False) -> bool:
+    """Sorterar (eller kontrollerar) nycklar i manifest.json enligt Hassfest-krav: domain, name, sedan alfabetiskt."""
+    header = f"KONTROLLERAR SORTERING I {file_path.name}" if check_only else f"FIXAR SORTERING I {file_path.name}"
+    print(f"\n--- 🔧 {header} ---")
     try:
         with file_path.open("r", encoding="utf-8") as f:
             data = json.load(f)
+
+        original_keys = list(data.keys())
 
         # Spara undan domain och name
         domain = data.pop("domain", None)
@@ -333,22 +369,32 @@ def sort_manifest_keys(file_path: Path):
         for key in sorted(data.keys()):
             new_data[key] = data[key]
 
+        expected_keys = list(new_data.keys())
+        if check_only:
+            if original_keys == expected_keys:
+                print("✅ Manifest är sorterat korrekt.")
+                return True
+            print("❌ Nycklarna i manifest.json är inte sorterade enligt Hassfest (domain, name, sedan alfabetiskt).")
+            return False
+
         with file_path.open("w", encoding="utf-8") as f:
             json.dump(new_data, f, indent=2, ensure_ascii=False)
-            f.write("\n") # Lägg till nyrad på slutet
+            f.write("\n")  # Lägg till nyrad på slutet
 
         print("✅ Manifest sorterat korrekt.")
+        return True
     except Exception as e:
-        print(f"⚠️  Kunde inte sortera manifest: {e}")
+        print(f"⚠️  Kunde inte hantera manifest: {e}")
+        return False
 
-def run_hassfest_local():
+def run_hassfest_local(exit_on_error: bool = True) -> bool:
     """Försöker köra hassfest via Docker om det finns tillgängligt."""
     print("\n--- 🏠 KÖR HASSFEST (Docker) ---")
 
     if not shutil.which("docker"):
         print("⚠️  Docker hittades inte i PATH. Hoppar över lokal Hassfest-validering.")
         print("   (Installera Docker Desktop för att köra detta lokalt)")
-        return
+        return True
 
     # Kolla om Docker daemon faktiskt svarar (är igång)
     try:
@@ -356,7 +402,7 @@ def run_hassfest_local():
     except Exception:
         print("⚠️  Docker är installerat men verkar inte vara igång (Starta Docker Desktop!).")
         print("   Hoppar över lokal Hassfest-validering.")
-        return
+        return True
 
     try:
         cmd = [
@@ -365,13 +411,17 @@ def run_hassfest_local():
         ]
         run_command(cmd, exit_on_error=False)
         print("✅ Hassfest (Local) godkänd!")
+        return True
     except subprocess.CalledProcessError:
         print("\n❌ Hassfest (eller Docker) returnerade ett fel.")
+        if not exit_on_error:
+            return False
         print("   Om Docker inte är igång kan du ignorera detta (GitHub Actions kör kollen sen).")
         if input("   Vill du fortsätta ändå? (j/n): ").lower() != 'j':
             sys.exit(1)
+        return False
 
-def run_hacs_validation_local():
+def run_hacs_validation_local(exit_on_error: bool = True) -> bool:
     """Validerar specifika HACS-krav lokalt (filer och manifest-data)."""
     print("\n--- 📦 HACS VALIDERING (Lokal) ---")
 
@@ -381,7 +431,9 @@ def run_hacs_validation_local():
 
     if not readme.exists() and not info.exists():
         print("❌ HACS kräver att antingen 'README.md' eller 'info.md' finns i roten.")
-        sys.exit(1)
+        if exit_on_error:
+            sys.exit(1)
+        return False
 
     # 2. hacs.json (Valfritt men måste vara giltigt om det finns)
     hacs_path = BASE_DIR / "hacs.json"
@@ -392,7 +444,9 @@ def run_hacs_validation_local():
             print("✅ hacs.json är giltig.")
         except json.JSONDecodeError:
             print("❌ hacs.json innehåller ogiltig JSON.")
-            sys.exit(1)
+            if exit_on_error:
+                sys.exit(1)
+            return False
 
     # 3. Manifest-koll för länkar (HACS rekommendationer/krav)
     try:
@@ -407,6 +461,9 @@ def run_hacs_validation_local():
 
     except Exception as e:
         print(f"⚠️  Kunde inte läsa manifest för HACS-koll: {e}")
+        return False
+
+    return True
 
 def check_images():
     """Kollar att bilder finns för HA UI."""
@@ -731,15 +788,258 @@ def create_github_release(version, repo_slug=None, diff_uncommitted=""):
     except Exception as e:
         print(f"❌ Fel vid API-anrop: {e}")
 
+def list_open_pull_requests(repo_slug: str | None, token: str | None) -> list[dict] | None:
+    """Hämtar öppna Pull Requests från GitHub API. Returnerar None om anropet misslyckas."""
+    if not repo_slug:
+        return None
+
+    headers = {"Accept": "application/vnd.github.v3+json"}
+    if token:
+        headers["Authorization"] = f"token {token}"
+
+    url = f"https://api.github.com/repos/{repo_slug}/pulls?state=open&per_page=20"
+    try:
+        resp = requests.get(url, headers=headers, timeout=10)
+        if resp.status_code == 200:
+            return resp.json()
+        print(f"⚠️  Kunde inte hämta öppna PR:ar från GitHub (HTTP {resp.status_code}).")
+    except Exception as e:
+        print(f"⚠️  Kunde inte nå GitHub för att lista PR:ar: {e}")
+    return None
+
+
+def validate_pr(pr_number: str | None = None):
+    """Hämtar (valfritt) en Pull Request och kör alla kontroller utan att committa, tagga eller pusha."""
+    print("\n--- 🔎 VALIDERA PULL REQUEST (Read-only) ---")
+
+    if pr_number is None:
+        repo_slug = get_github_repo_slug()
+        open_prs = list_open_pull_requests(repo_slug, os.getenv("GITHUB_TOKEN"))
+
+        if open_prs:
+            print("\n📋 Öppna Pull Requests på GitHub:")
+            for pr in open_prs:
+                num = pr.get("number")
+                title = pr.get("title", "(utan titel)")
+                author = (pr.get("user") or {}).get("login", "okänd")
+                draft_tag = " [DRAFT]" if pr.get("draft") else ""
+                print(f"   #{num} - {title} (av @{author}){draft_tag}")
+            print()
+
+            if len(open_prs) == 1:
+                only_num = str(open_prs[0]["number"])
+                pr_input = input(
+                    f"Tryck ENTER för att välja #{only_num}, skriv ett annat PR-nummer, "
+                    "eller skriv 'lokal' för nuvarande branch: "
+                ).strip()
+                if not pr_input:
+                    pr_number = only_num
+                elif pr_input.lower() == "lokal":
+                    pr_number = None
+                else:
+                    pr_number = pr_input.lstrip("#")
+            else:
+                pr_input = input(
+                    "Ange PR-nummer från listan ovan "
+                    "(eller tryck ENTER för att validera nuvarande branch): "
+                ).strip()
+                pr_number = pr_input.lstrip("#") if pr_input else None
+        else:
+            if open_prs is not None:
+                print("ℹ️  Inga öppna Pull Requests hittades på GitHub.")
+            pr_input = input(
+                "Ange PR-nummer från GitHub för att checka ut "
+                "(eller tryck ENTER för att validera nuvarande branch): "
+            ).strip()
+            pr_number = pr_input.lstrip("#") if pr_input else None
+    else:
+        pr_number = pr_number.lstrip("#").strip() or None
+
+    original_branch = None
+    pr_branch = None
+
+    try:
+        original_branch = run_command(
+            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            capture_output=True,
+            exit_on_error=False,
+        )
+    except Exception:
+        original_branch = None
+
+    if pr_number:
+        if not pr_number.isdigit():
+            print(f"❌ Ogiltigt PR-nummer: '{pr_number}'. Ange endast siffror (t.ex. 12).")
+            sys.exit(1)
+
+        status = run_command(["git", "status", "--porcelain"], capture_output=True, exit_on_error=False)
+        if status.strip():
+            print("❌ Du har osparade lokala ändringar. Committa eller kör 'git stash' innan du checkar ut en PR.")
+            sys.exit(1)
+
+        pr_branch = f"pr-{pr_number}"
+        print(f"📥 Hämtar PR #{pr_number} från GitHub...")
+        run_command(["git", "fetch", "origin", f"pull/{pr_number}/head"])
+        run_command(["git", "checkout", "-B", pr_branch, "FETCH_HEAD"])
+        print(f"✅ Utcheckad på lokal branch '{pr_branch}'.")
+
+    # Försök uppdatera origin/main för korrekt diff-jämförelse
+    try:
+        run_command(["git", "fetch", "origin", "main"], capture_output=True, exit_on_error=False)
+    except Exception:
+        pass
+
+    # Visa översikt av PR-ändringarna mot origin/main
+    print("\n--- 📄 ÄNDRINGAR I PR (jämfört med origin/main) ---")
+    try:
+        commits_out = run_command(
+            ["git", "log", "origin/main..HEAD", "--oneline"],
+            capture_output=True,
+            exit_on_error=False,
+        )
+        if commits_out:
+            print("Commits:")
+            print(commits_out)
+
+        diff_stat = run_command(
+            ["git", "diff", "--stat", "origin/main...HEAD"],
+            capture_output=True,
+            exit_on_error=False,
+        )
+        if diff_stat:
+            print("\nÄndrade filer:")
+            print(diff_stat)
+
+        changed_files_raw = run_command(
+            ["git", "diff", "--name-only", "origin/main...HEAD"],
+            capture_output=True,
+            exit_on_error=False,
+        )
+        changed_files = changed_files_raw.splitlines() if changed_files_raw else []
+    except Exception:
+        changed_files = []
+
+    # Säkerhets- och PR-specifika varningar
+    sensitive_files = [
+        f for f in changed_files
+        if f.startswith(".github/workflows/") or f in ("release.py", "pyproject.toml")
+    ]
+    if sensitive_files:
+        print("\n⚠️  OBS! PR:en ändrar känsliga bygg-/workflow-filer:")
+        for sf in sensitive_files:
+            print(f"   - {sf}")
+        print("   Granska dessa noggrant på GitHub innan du kör kod lokalt eller godkänner CI!")
+
+    # Kolla om PR:en har bumpat version i manifest.json
+    try:
+        main_manifest_raw = run_command(
+            ["git", "show", "origin/main:custom_components/battery_optimizer_light_plus/manifest.json"],
+            capture_output=True,
+            exit_on_error=False,
+        )
+        main_ver = json.loads(main_manifest_raw).get("version")
+        pr_ver = get_current_version(MANIFEST_PATH)
+        if main_ver and pr_ver != main_ver:
+            print(
+                f"\n⚠️  OBS! PR:en har ändrat version i manifest.json ({main_ver} -> {pr_ver}). "
+                "Normalt bör version endast bumpas av release.py efter merge."
+            )
+    except Exception:
+        pass
+
+    if pr_number:
+        proceed = input("\nVill du köra alla lokala tester och kontroller på denna PR? (j/n, default: j): ").strip()
+        if proceed.lower() == "n":
+            print("Avbryter körning av tester.")
+            _cleanup_pr_branch(original_branch, pr_branch)
+            return
+
+    # Kör alla kontroller i read-only-läge och samla resultatet
+    results = [
+        ("Tester (pytest)", run_tests(exit_on_error=False)),
+        ("Linting (ruff)", run_lint(exit_on_error=False)),
+        ("Säkerhet (pip-audit)", run_pip_audit(exit_on_error=False)),
+        ("Licens-headers", check_license_headers(exit_on_error=False)),
+        (
+            "Växelriktarkontrakt",
+            check_inverter_contracts(pull=False, skip_github=False, exit_on_error=False),
+        ),
+        ("Manifest-sortering", sort_manifest_keys(MANIFEST_PATH, check_only=True)),
+        ("Hassfest (Docker)", run_hassfest_local(exit_on_error=False)),
+        ("HACS-validering", run_hacs_validation_local(exit_on_error=False)),
+    ]
+    check_images()
+
+    print("\n" + "=" * 45)
+    print("📋 SAMMANFATTNING AV PR-VALIDERING")
+    print("=" * 45)
+    all_passed = True
+    for label, passed in results:
+        icon = "✅" if passed else "❌"
+        print(f"  {icon} {label}")
+        if not passed:
+            all_passed = False
+    print("=" * 45)
+
+    if all_passed:
+        print("🎉 Alla kontroller godkända! PR:en ser redo ut att godkännas och mergas på GitHub.")
+    else:
+        print("⚠️  En eller flera kontroller misslyckades. Se detaljerna ovan innan du godkänner PR:en.")
+
+    _cleanup_pr_branch(original_branch, pr_branch)
+
+    if not all_passed:
+        sys.exit(1)
+
+
+def _cleanup_pr_branch(original_branch: str | None, pr_branch: str | None):
+    """Erbjuder att byta tillbaka till ursprunglig branch och städa bort temporär PR-branch."""
+    if not pr_branch or not original_branch or original_branch == pr_branch:
+        return
+
+    back = input(f"\nVill du byta tillbaka till '{original_branch}' nu? (j/n, default: j): ").strip().lower()
+    if back != "n":
+        run_command(["git", "checkout", original_branch])
+        print(f"✅ Tillbaka på '{original_branch}'.")
+        delete_pr = input(
+            f"Vill du ta bort den lokala test-branchen '{pr_branch}'? (j/n, default: n): "
+        ).strip().lower()
+        if delete_pr == "j":
+            run_command(["git", "branch", "-D", pr_branch])
+            print(f"🗑️  Tog bort lokal branch '{pr_branch}'.")
+
+
+def parse_args():
+    parser = argparse.ArgumentParser(description="Release- och PR-valideringsverktyg för Battery Optimizer Light.")
+    parser.add_argument(
+        "--pr",
+        nargs="?",
+        const="",
+        default=None,
+        metavar="NUMMER",
+        help="Validera en Pull Request utan att committa/pusha (ange PR-nummer eller utelämna för nuvarande branch).",
+    )
+    return parser.parse_args()
+
+
 def main():
+    args = parse_args()
+    if args.pr is not None:
+        validate_pr(pr_number=args.pr if args.pr else None)
+        return
+
     print("\nVad vill du göra?")
     print("1. Gör endast en lokal git commit (Kör tester och linting först)")
     print("2. Gör en full release (Bumpar manifest, committar, pushar och taggar)")
-    print("3. Avbryt")
-    action_choice = input("Val (1/2/3): ").strip()
+    print("3. Validera / granska en Pull Request (Kör alla kontroller utan commit/push)")
+    print("4. Avbryt")
+    action_choice = input("Val (1/2/3/4): ").strip()
 
-    if action_choice == '3':
+    if action_choice == '4':
         print("Avbryter.")
+        return
+    elif action_choice == '3':
+        validate_pr()
         return
     elif action_choice not in ('1', '2'):
         print("Ogiltigt val. Avbryter.")
@@ -799,13 +1099,30 @@ def main():
         print("👉 Kör 'python release.py' och välj alternativ 2 (Full Release) om du vill publicera till GitHub.")
         return
 
-    # Vid Full Release (val 2): inkludera både opushade lokala commits och osparade ändringar
+    # Vid Full Release (val 2): inkludera både opushade lokala commits och osparade ändringar.
+    # Om en PR nyss mergats på GitHub och hämtats med 'git pull' är origin/HEAD == HEAD;
+    # fall då tillbaka till diffen mot senaste tagg så att AI:n fortfarande ser PR-ändringarna.
     release_diff = uncommitted_diff
     if action_choice == '2':
         try:
             full_diff = run_command(["git", "diff", "origin/HEAD"], capture_output=True, exit_on_error=False)
             if full_diff.strip():
                 release_diff = full_diff
+            elif not release_diff.strip():
+                tags_str = run_command(
+                    ["git", "tag", "--sort=-creatordate"],
+                    capture_output=True,
+                    exit_on_error=False,
+                )
+                tags = tags_str.splitlines() if tags_str else []
+                if tags:
+                    tag_diff = run_command(
+                        ["git", "diff", f"{tags[0]}..HEAD"],
+                        capture_output=True,
+                        exit_on_error=False,
+                    )
+                    if tag_diff.strip():
+                        release_diff = tag_diff
         except Exception:
             pass
 
