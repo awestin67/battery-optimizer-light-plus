@@ -703,7 +703,7 @@ class HuaweiBattery(BatteryApi):
                 "Please check your setup.", e
             )
         except ServiceValidationError as e:
-            _LOGGER.debug(
+            _LOGGER.warning(
                 "Huawei Solar var inte redo för åtgärden '%s': %s",
                 action,
                 e,

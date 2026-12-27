@@ -42,7 +42,7 @@ _LOGGER = logging.getLogger(__name__)
 
 INVERTER_ERROR_MAX_LEN = 200
 TELEMETRY_STALE_TIMEOUT_SECONDS = 900  # 15 minuter (ADR-053)
-API_TIMEOUT_S = 5
+API_TIMEOUT_S = 15
 GRAPH_EXECUTOR_THRESHOLD = 500  # historikposter över detta normaliseras utanför event-loopen
 
 

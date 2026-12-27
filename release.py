@@ -1099,30 +1099,29 @@ def main():
         print("👉 Kör 'python release.py' och välj alternativ 2 (Full Release) om du vill publicera till GitHub.")
         return
 
-    # Vid Full Release (val 2): inkludera både opushade lokala commits och osparade ändringar.
-    # Om en PR nyss mergats på GitHub och hämtats med 'git pull' är origin/HEAD == HEAD;
-    # fall då tillbaka till diffen mot senaste tagg så att AI:n fortfarande ser PR-ändringarna.
+    # Vid Full Release (val 2): utgå alltid från senaste release-tagg så att
+    # både PR:ar som mergats på GitHub, lokala commits och osparade ändringar kommer med.
     release_diff = uncommitted_diff
     if action_choice == '2':
         try:
-            full_diff = run_command(["git", "diff", "origin/HEAD"], capture_output=True, exit_on_error=False)
-            if full_diff.strip():
-                release_diff = full_diff
-            elif not release_diff.strip():
-                tags_str = run_command(
-                    ["git", "tag", "--sort=-creatordate"],
+            tags_str = run_command(
+                ["git", "tag", "--sort=-creatordate"],
+                capture_output=True,
+                exit_on_error=False,
+            )
+            tags = tags_str.splitlines() if tags_str else []
+            if tags:
+                tag_diff = run_command(
+                    ["git", "diff", tags[0]],
                     capture_output=True,
                     exit_on_error=False,
                 )
-                tags = tags_str.splitlines() if tags_str else []
-                if tags:
-                    tag_diff = run_command(
-                        ["git", "diff", f"{tags[0]}..HEAD"],
-                        capture_output=True,
-                        exit_on_error=False,
-                    )
-                    if tag_diff.strip():
-                        release_diff = tag_diff
+                if tag_diff.strip():
+                    release_diff = tag_diff
+            else:
+                full_diff = run_command(["git", "diff", "origin/HEAD"], capture_output=True, exit_on_error=False)
+                if full_diff.strip():
+                    release_diff = full_diff
         except Exception:
             pass
 
