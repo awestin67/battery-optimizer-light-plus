@@ -10,8 +10,9 @@ import logging
 from homeassistant.core import HomeAssistant
 from homeassistant.const import STATE_UNKNOWN, STATE_UNAVAILABLE
 from homeassistant.exceptions import HomeAssistantError, ServiceNotFound
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import entity_registry as er
 from ..base import BatteryApi
+from .._registry import get_related_device_ids
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -53,17 +54,7 @@ class SigenergyBattery(BatteryApi):
 
     def _get_related_devices(self) -> set[str]:
         """Hittar alla enheter som tillhör samma config_entry."""
-        registry = dr.async_get(self._hass)
-        device = registry.devices.get(self._device_id)
-        if not device:
-            return {self._device_id}
-
-        related_devices = set()
-        for entry_id in device.config_entries:
-            for dev in registry.devices.values():
-                if entry_id in dev.config_entries:
-                    related_devices.add(dev.id)
-        return related_devices
+        return get_related_device_ids(self._hass, self._device_id)
 
     async def _find_entity(self, domain: str, partial_keys: list[str]) -> str | None:
         """Hittar en entitet dynamiskt genom att testa flera möjliga nyckelord."""

@@ -572,8 +572,14 @@ class BatteryLightDailySavingsSensor(BatteryOptimizerSensorBase):
         if not history:
             return 0.0
 
-        total_savings = 0.0
+        # Historiken byts bara ut vid ny hämtning; cacha så att varje state-skrivning inte parsar om alla poster
         today_date = dt_util.now().date()
+        cache_key = (id(history), len(history), today_date)
+        cached = getattr(self, "_savings_cache", None)
+        if cached and cached[0] == cache_key:
+            return cached[1]
+
+        total_savings = 0.0
 
         for entry in history:
             timestamp_str = entry.get("timestamp")
@@ -582,7 +588,9 @@ class BatteryLightDailySavingsSensor(BatteryOptimizerSensorBase):
                 if dt_obj and dt_util.as_local(dt_obj).date() == today_date:
                     total_savings += float(entry.get("savings_sek", 0.0))
 
-        return round(total_savings, 2)
+        result = round(total_savings, 2)
+        self._savings_cache = (cache_key, result)
+        return result
 
 class BatteryLightAISummarySensor(BatteryOptimizerSensorBase):
     """Sensor som visar den dagliga AI-sammanfattningen."""
